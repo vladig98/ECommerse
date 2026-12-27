@@ -2,6 +2,8 @@
 
 public class VariantAttributeService(IVariantAttributeRepository variantAttributeRepository, ILogger logger) : IVariantAttributeService
 {
+    private readonly ILogger _logger = logger.ForContext<VariantAttributeService>();
+
     public async Task<ApiResponse<VariantAttributeDto>> CreateAsync(string username, CreateVariantAttributeDto dto, CancellationToken token)
     {
         try
@@ -11,18 +13,18 @@ public class VariantAttributeService(IVariantAttributeRepository variantAttribut
             VariantAttributeModel createdAttribute = await variantAttributeRepository.AddAsync(attribute, token);
             VariantAttributeDto attributeDto = createdAttribute.ToDto();
 
-            logger.Information("Successfully created variant attribute '{Name}: {Value}' (ID: {AttributeId}). User: '{Username}'", createdAttribute.Name, createdAttribute.Value, createdAttribute.Id, username);
+            _logger.Information("Successfully created variant attribute '{Name}: {Value}' (ID: {AttributeId}). User: '{Username}'", createdAttribute.Name, createdAttribute.Value, createdAttribute.Id, username);
 
             return ApiResponse<VariantAttributeDto>.Success(attributeDto);
         }
         catch (DbUpdateException dbEx)
         {
-            logger.Error(dbEx, "Database constraint violation while saving attribute '{Name}: {Value}'. User: '{Username}'", dto.Name, dto.Value, username);
+            _logger.Error(dbEx, "Database constraint violation while saving attribute '{Name}: {Value}'. User: '{Username}'", dto.Name, dto.Value, username);
             return ApiResponse<VariantAttributeDto>.Failure("A database constraint was violated. This attribute name and value combination might already exist.");
         }
         catch (Exception ex)
         {
-            logger.Error(ex, "Unexpected failure while committing attribute '{Name}: {Value}' to the database. User: '{Username}'", dto.Name, dto.Value, username);
+            _logger.Error(ex, "Unexpected failure while committing attribute '{Name}: {Value}' to the database. User: '{Username}'", dto.Name, dto.Value, username);
             return ApiResponse<VariantAttributeDto>.Failure("An unexpected error occurred while processing your request. Please try again later.");
         }
     }
@@ -34,29 +36,29 @@ public class VariantAttributeService(IVariantAttributeRepository variantAttribut
             VariantAttributeModel? attribute = await variantAttributeRepository.DeleteAsync(id, version, token);
             if (attribute is null)
             {
-                logger.Warning("Delete aborted: Variant attribute '{AttributeId}' was not found. User: '{Username}'.", id, username);
+                _logger.Warning("Delete aborted: Variant attribute '{AttributeId}' was not found. User: '{Username}'.", id, username);
                 return ApiResponse<VariantAttributeDto>.NotFound("The requested attribute could not be found. It may have already been removed.");
             }
 
             VariantAttributeDto deletedDto = attribute.ToDto();
 
-            logger.Information("Successfully deleted variant attribute '{Name}: {Value}' (ID: {AttributeId}). User: '{Username}'", attribute.Name, attribute.Value, id, username);
+            _logger.Information("Successfully deleted variant attribute '{Name}: {Value}' (ID: {AttributeId}). User: '{Username}'", attribute.Name, attribute.Value, id, username);
 
             return ApiResponse<VariantAttributeDto>.Success(deletedDto);
         }
         catch (DbUpdateConcurrencyException conflict)
         {
-            logger.Error(conflict, "Concurrency error while deleting attribute '{AttributeId}'. User: '{Username}'", id, username);
+            _logger.Error(conflict, "Concurrency error while deleting attribute '{AttributeId}'. User: '{Username}'", id, username);
             return ApiResponse<VariantAttributeDto>.Conflict("The attribute has been modified by another process. Please refresh and try again.");
         }
         catch (DbUpdateException dbEx)
         {
-            logger.Error(dbEx, "Database constraint violation while deleting attribute '{AttributeId}'. User: '{Username}'", id, username);
+            _logger.Error(dbEx, "Database constraint violation while deleting attribute '{AttributeId}'. User: '{Username}'", id, username);
             return ApiResponse<VariantAttributeDto>.Failure("This attribute cannot be deleted because it is currently assigned to one or more product variants.");
         }
         catch (Exception ex)
         {
-            logger.Error(ex, "Unexpected failure while committing deletion of attribute '{AttributeId}' to the database. User: '{Username}'", id, username);
+            _logger.Error(ex, "Unexpected failure while committing deletion of attribute '{AttributeId}' to the database. User: '{Username}'", id, username);
             return ApiResponse<VariantAttributeDto>.Failure("An unexpected error occurred while processing the deletion. Please try again later.");
         }
     }
@@ -66,7 +68,6 @@ public class VariantAttributeService(IVariantAttributeRepository variantAttribut
         try
         {
             PagedResult<VariantAttributeModel> pagedModels = await variantAttributeRepository.GetAllAsync(pageNumber, itemsPerPage, token);
-
             List<VariantAttributeDto> dtos = [.. pagedModels.Items.Select(x => x.ToDto())];
 
             PagedResult<VariantAttributeDto> pagedDtos = new(
@@ -77,13 +78,13 @@ public class VariantAttributeService(IVariantAttributeRepository variantAttribut
                 pagedModels.TotalPages
             );
 
-            logger.Debug("User '{Username}' retrieved page {Page} of variant attributes. Total count: {TotalCount}", username, pageNumber, pagedModels.TotalCount);
+            _logger.Debug("User '{Username}' retrieved page {Page} of variant attributes. Total count: {TotalCount}", username, pageNumber, pagedModels.TotalCount);
 
             return ApiResponse<PagedResult<VariantAttributeDto>>.Success(pagedDtos);
         }
         catch (Exception ex)
         {
-            logger.Error(ex, "Database failure while retrieving all variant attributes. User: '{Username}'", username);
+            _logger.Error(ex, "Database failure while retrieving all variant attributes. User: '{Username}'", username);
             return ApiResponse<PagedResult<VariantAttributeDto>>.Failure("An unexpected error occurred while retrieving the data.");
         }
     }
@@ -95,17 +96,17 @@ public class VariantAttributeService(IVariantAttributeRepository variantAttribut
             VariantAttributeModel? attribute = await variantAttributeRepository.GetAsync(id, token);
             if (attribute is null)
             {
-                logger.Warning("Read aborted: Variant attribute '{AttributeId}' was not found. User: '{Username}'", id, username);
+                _logger.Warning("Read aborted: Variant attribute '{AttributeId}' was not found. User: '{Username}'", id, username);
                 return ApiResponse<VariantAttributeDto>.NotFound($"The requested attribute with ID '{id}' could not be found.");
             }
 
-            logger.Debug("Retrieved variant attribute '{AttributeId}'. User: '{Username}'", id, username);
+            _logger.Debug("Retrieved variant attribute '{AttributeId}'. User: '{Username}'", id, username);
 
             return ApiResponse<VariantAttributeDto>.Success(attribute.ToDto());
         }
         catch (Exception ex)
         {
-            logger.Error(ex, "Database failure while retrieving variant attribute '{AttributeId}'. User: '{Username}'", id, username);
+            _logger.Error(ex, "Database failure while retrieving variant attribute '{AttributeId}'. User: '{Username}'", id, username);
             return ApiResponse<VariantAttributeDto>.Failure("An unexpected error occurred while retrieving the data.");
         }
     }
@@ -117,7 +118,7 @@ public class VariantAttributeService(IVariantAttributeRepository variantAttribut
             VariantAttributeModel? attribute = await variantAttributeRepository.GetAsync(id, token);
             if (attribute is null)
             {
-                logger.Warning("Update aborted: Variant attribute '{AttributeId}' was not found. User: '{Username}'.", id, username);
+                _logger.Warning("Update aborted: Variant attribute '{AttributeId}' was not found. User: '{Username}'.", id, username);
                 return ApiResponse<VariantAttributeDto>.NotFound("The requested attribute could not be found.");
             }
 
@@ -126,23 +127,23 @@ public class VariantAttributeService(IVariantAttributeRepository variantAttribut
 
             VariantAttributeDto attributeDto = attribute.ToDto();
 
-            logger.Information("Successfully updated variant attribute '{Name}: {Value}' (ID: {AttributeId}). User: '{Username}'.", attribute.Name, attribute.Value, id, username);
+            _logger.Information("Successfully updated variant attribute '{Name}: {Value}' (ID: {AttributeId}). User: '{Username}'.", attribute.Name, attribute.Value, id, username);
 
             return ApiResponse<VariantAttributeDto>.Success(attributeDto);
         }
         catch (DbUpdateConcurrencyException conflict)
         {
-            logger.Error(conflict, "Concurrency update error while saving attribute '{AttributeId}'. User: '{Username}'", id, username);
+            _logger.Error(conflict, "Concurrency update error while saving attribute '{AttributeId}'. User: '{Username}'", id, username);
             return ApiResponse<VariantAttributeDto>.Conflict("The entity has been modified by another process. Please try again.");
         }
         catch (DbUpdateException dbEx)
         {
-            logger.Error(dbEx, "Database constraint violation while saving attribute '{AttributeId}'. User: '{Username}'", id, username);
+            _logger.Error(dbEx, "Database constraint violation while saving attribute '{AttributeId}'. User: '{Username}'", id, username);
             return ApiResponse<VariantAttributeDto>.Failure("A database constraint was violated. This attribute name and value combination might already exist.");
         }
         catch (Exception ex)
         {
-            logger.Error(ex, "Unexpected failure while committing attribute '{AttributeId}' to the database. User: '{Username}'", id, username);
+            _logger.Error(ex, "Unexpected failure while committing attribute '{AttributeId}' to the database. User: '{Username}'", id, username);
             return ApiResponse<VariantAttributeDto>.Failure("An unexpected error occurred while processing your request. Please try again later.");
         }
     }

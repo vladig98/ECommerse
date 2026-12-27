@@ -9,11 +9,11 @@ public class CategoryConfiguration : BaseModelConfiguration<Category>
         builder.ToTable("Categories");
 
         builder.Property(c => c.Name)
-            .HasMaxLength(100)
+            .HasMaxLength(Constants.CategoryNameMaxLength)
             .IsRequired();
 
         builder.Property(c => c.Slug)
-            .HasMaxLength(120)
+            .HasMaxLength(Constants.CategorySlugMaxLength)
             .IsRequired();
 
         builder.HasIndex(c => c.Slug)

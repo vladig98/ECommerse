@@ -7,6 +7,7 @@ public abstract class BaseModelConfiguration<TEntity> : IEntityTypeConfiguration
     {
         builder.HasKey(x => x.Id);
 
+        // Code generation only
         builder.Property(x => x.Id)
             .ValueGeneratedNever();
 

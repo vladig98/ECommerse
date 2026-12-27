@@ -1,6 +1,6 @@
 ﻿namespace ECommerce.Catalog.Dtos.Schema;
 
-public record class ProductJsonLdDto
+public sealed record class ProductJsonLdDto
 (
     [property: JsonPropertyName("@context")] string Context = "https://schema.org/",
     [property: JsonPropertyName("@type")] string Type = "Product",

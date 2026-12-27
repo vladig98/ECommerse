@@ -1,6 +1,8 @@
 ﻿namespace ECommerce.Catalog.Data.Interceptors;
 
-public class AuditInterceptor : SaveChangesInterceptor
+public class AuditInterceptor(
+    TimeProvider timeProvider, 
+    IGuidGenerator guidGenerator) : SaveChangesInterceptor
 {
     public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
         DbContextEventData eventData,
@@ -13,20 +15,23 @@ public class AuditInterceptor : SaveChangesInterceptor
             return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
 
-        DateTime utcNow = DateTime.UtcNow;
-
         foreach (EntityEntry<BaseModel> entry in context.ChangeTracker.Entries<BaseModel>())
         {
+            DateTime updatedAt = timeProvider.GetUtcNow().UtcDateTime;
+            Guid id = guidGenerator.NewV7();
+            Guid version = guidGenerator.NewV4();
+
             if (entry.State == EntityState.Added)
             {
-                entry.Entity.CreatedAt = utcNow;
-                entry.Entity.UpdatedAt = utcNow;
-                entry.Entity.Version = Guid.NewGuid();
+                entry.Entity.Id = id;
+                entry.Entity.CreatedAt = updatedAt;
+                entry.Entity.UpdatedAt = updatedAt;
+                entry.Entity.Version = version;
             }
             else if (entry.State == EntityState.Modified)
             {
-                entry.Entity.UpdatedAt = utcNow;
-                entry.Entity.Version = Guid.NewGuid();
+                entry.Entity.UpdatedAt = updatedAt;
+                entry.Entity.Version = version;
             }
         }
 

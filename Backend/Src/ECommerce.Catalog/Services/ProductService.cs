@@ -2,6 +2,8 @@
 
 public class ProductService(IProductsRepository productRepository, ILogger logger) : IProductService
 {
+    private readonly ILogger _logger = logger.ForContext<ProductService>();
+
     public async Task<ApiResponse<ProductDto>> CreateAsync(string username, CreateProductDto dto, CancellationToken token)
     {
         try
@@ -11,18 +13,18 @@ public class ProductService(IProductsRepository productRepository, ILogger logge
             Product createdProduct = await productRepository.AddAsync(product, token);
             ProductDto productDto = createdProduct.ToDto();
 
-            logger.Information("Successfully created product '{ProductTitle}'. User: '{Username}'", product.Title, username);
+            _logger.Information("Successfully created product '{ProductTitle}'. User: '{Username}'", product.Title, username);
 
             return ApiResponse<ProductDto>.Success(productDto);
         }
         catch (DbUpdateException dbEx)
         {
-            logger.Error(dbEx, "Database constraint violation while saving product '{ProductTitle}'. User: '{Username}'", dto.Title, username);
+            _logger.Error(dbEx, "Database constraint violation while saving product '{ProductTitle}'. User: '{Username}'", dto.Title, username);
             return ApiResponse<ProductDto>.Failure("A database constraint was violated (e.g., duplicate attribute or SKU). Please check your data and try again.");
         }
         catch (Exception ex)
         {
-            logger.Error(ex, "Unexpected failure while committing product '{ProductTitle}' to the database. User: '{Username}'", dto.Title, username);
+            _logger.Error(ex, "Unexpected failure while committing product '{ProductTitle}' to the database. User: '{Username}'", dto.Title, username);
             return ApiResponse<ProductDto>.Failure("An unexpected error occurred while processing your request. Please try again later.");
         }
     }
@@ -34,29 +36,29 @@ public class ProductService(IProductsRepository productRepository, ILogger logge
             Product? product = await productRepository.DeleteAsync(id, version, token);
             if (product is null)
             {
-                logger.Warning("Delete aborted: Product '{ProductId}' was not found. User: '{Username}'.", id, username);
+                _logger.Warning("Delete aborted: Product '{ProductId}' was not found. User: '{Username}'.", id, username);
                 return ApiResponse<ProductDto>.NotFound("The requested product could not be found. It may have already been removed.");
             }
 
             ProductDto deletedDto = product.ToDto();
 
-            logger.Information("Successfully deleted product '{ProductTitle}' (ID: {ProductId}). User: '{Username}'.", product.Title, id, username);
+            _logger.Information("Successfully deleted product '{ProductTitle}' (ID: {ProductId}). User: '{Username}'.", product.Title, id, username);
 
             return ApiResponse<ProductDto>.Success(deletedDto);
         }
         catch (DbUpdateConcurrencyException conflict)
         {
-            logger.Error(conflict, "Concurrency error while deleting product '{ProductId}'. User: '{Username}'", id, username);
+            _logger.Error(conflict, "Concurrency error while deleting product '{ProductId}'. User: '{Username}'", id, username);
             return ApiResponse<ProductDto>.Conflict("The product has been modified by another process. Please refresh and try again.");
         }
         catch (DbUpdateException dbEx)
         {
-            logger.Error(dbEx, "Database constraint violation while deleting product '{ProductId}'. User: '{Username}'", id, username);
+            _logger.Error(dbEx, "Database constraint violation while deleting product '{ProductId}'. User: '{Username}'", id, username);
             return ApiResponse<ProductDto>.Failure("This product cannot be deleted because it is currently referenced by other records in the system.");
         }
         catch (Exception ex)
         {
-            logger.Error(ex, "Unexpected failure while committing deletion of product '{ProductId}' to the database. User: '{Username}'", id, username);
+            _logger.Error(ex, "Unexpected failure while committing deletion of product '{ProductId}' to the database. User: '{Username}'", id, username);
             return ApiResponse<ProductDto>.Failure("An unexpected error occurred while processing the deletion. Please try again later.");
         }
     }
@@ -77,13 +79,13 @@ public class ProductService(IProductsRepository productRepository, ILogger logge
                 pagedModels.TotalPages
             );
 
-            logger.Debug("User '{Username}' retrieved page {Page} of products. Total count: {TotalCount}", username, pageNumber, pagedModels.TotalCount);
+            _logger.Debug("User '{Username}' retrieved page {Page} of products. Total count: {TotalCount}", username, pageNumber, pagedModels.TotalCount);
 
             return ApiResponse<PagedResult<ProductDto>>.Success(pagedDtos);
         }
         catch (Exception ex)
         {
-            logger.Error(ex, "Database failure while retrieving all products. User: '{Username}'", username);
+            _logger.Error(ex, "Database failure while retrieving all products. User: '{Username}'", username);
             return ApiResponse<PagedResult<ProductDto>>.Failure("An unexpected error occurred while retrieving the data.");
         }
     }
@@ -95,18 +97,18 @@ public class ProductService(IProductsRepository productRepository, ILogger logge
             Product? product = await productRepository.GetAsync(id, token);
             if (product is null)
             {
-                logger.Warning("Read aborted: Product '{ProductId}' was not found. User: '{Username}'", id, username);
+                _logger.Warning("Read aborted: Product '{ProductId}' was not found. User: '{Username}'", id, username);
                 return ApiResponse<ProductDto>.NotFound($"The requested product with ID '{id}' could not be found.");
             }
 
-            logger.Debug("Retrieved product '{ProductId}'. User: '{Username}'", id, username);
+            _logger.Debug("Retrieved product '{ProductId}'. User: '{Username}'", id, username);
 
             ProductDto dto = product.ToDto();
             return ApiResponse<ProductDto>.Success(dto);
         }
         catch (Exception ex)
         {
-            logger.Error(ex, "Database failure while retrieving product '{ProductId}'. User: '{Username}'", id, username);
+            _logger.Error(ex, "Database failure while retrieving product '{ProductId}'. User: '{Username}'", id, username);
             return ApiResponse<ProductDto>.Failure("An unexpected error occurred while retrieving the data.");
         }
     }
@@ -118,30 +120,30 @@ public class ProductService(IProductsRepository productRepository, ILogger logge
             Product? product = await productRepository.GetAsync(id, token);
             if (product is null)
             {
-                logger.Warning("Update aborted: Product '{ProductId}' was not found. User: '{Username}'.", id, username);
+                _logger.Warning("Update aborted: Product '{ProductId}' was not found. User: '{Username}'.", id, username);
                 return ApiResponse<ProductDto>.NotFound("The requested product could not be found.");
             }
 
             product.Update(dto);
             await productRepository.UpdateAsync(product, version, token);
 
-            logger.Information("Successfully updated product '{ProductTitle}' (ID: {ProductId}). User: '{Username}'.", product.Title, id, username);
+            _logger.Information("Successfully updated product '{ProductTitle}' (ID: {ProductId}). User: '{Username}'.", product.Title, id, username);
 
             return ApiResponse<ProductDto>.Success(product.ToDto());
         }
         catch (DbUpdateConcurrencyException conflict)
         {
-            logger.Error(conflict, "Concurrency update error while saving product '{ProductId}'. User: '{Username}'", id, username);
+            _logger.Error(conflict, "Concurrency update error while saving product '{ProductId}'. User: '{Username}'", id, username);
             return ApiResponse<ProductDto>.Conflict("The entity has been modified by another process. Please try again.");
         }
         catch (DbUpdateException dbEx)
         {
-            logger.Error(dbEx, "Database constraint violation while saving product '{ProductId}'. User: '{Username}'", id, username);
+            _logger.Error(dbEx, "Database constraint violation while saving product '{ProductId}'. User: '{Username}'", id, username);
             return ApiResponse<ProductDto>.Failure("A database constraint was violated. Please check your data and try again.");
         }
         catch (Exception ex)
         {
-            logger.Error(ex, "Unexpected failure while committing product '{ProductId}' to the database. User: '{Username}'", id, username);
+            _logger.Error(ex, "Unexpected failure while committing product '{ProductId}' to the database. User: '{Username}'", id, username);
             return ApiResponse<ProductDto>.Failure("An unexpected error occurred while processing your request. Please try again later.");
         }
     }

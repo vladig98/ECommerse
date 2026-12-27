@@ -1,6 +1,6 @@
 ﻿namespace ECommerce.Catalog.Dtos;
 
-public record class PagedResult<T>
+public sealed record class PagedResult<T>
 (
     List<T> Items, 
     int TotalCount, 

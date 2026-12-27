@@ -1,6 +1,8 @@
 ﻿namespace ECommerce.Catalog.Data.Interceptors;
 
-public class OutboxInterceptor : SaveChangesInterceptor
+public class OutboxInterceptor(
+    TimeProvider timeProvider,
+    IGuidGenerator guidGenerator) : SaveChangesInterceptor
 {
     public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
         DbContextEventData eventData,
@@ -13,7 +15,6 @@ public class OutboxInterceptor : SaveChangesInterceptor
             return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
 
-        DateTime utcNow = DateTime.UtcNow;
         List<EventMessage> outboxMessages = [];
 
         foreach (EntityEntry<BaseModel> entry in context.ChangeTracker.Entries<BaseModel>())
@@ -46,7 +47,7 @@ public class OutboxInterceptor : SaveChangesInterceptor
         return base.SavingChangesAsync(eventData, result, cancellationToken);
     }
 
-    private static EventMessage? GetMessage(EntityEntry<BaseModel> entry, Product product)
+    private EventMessage? GetMessage(EntityEntry<BaseModel> entry, Product product)
     {
         return entry.State switch
         {
@@ -57,18 +58,19 @@ public class OutboxInterceptor : SaveChangesInterceptor
         };
     }
 
-    private static EventMessage CreateEventMessage<T>(Guid aggregateId, string eventType, T payload)
+    private EventMessage CreateEventMessage<T>(Guid aggregateId, string eventType, T payload)
     {
-        DateTime now = DateTime.UtcNow;
+        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+
         return new EventMessage
         {
-            Id = Guid.NewGuid(),
+            Id = guidGenerator.NewV7(),
             Key = aggregateId.ToString(),
             EventType = eventType,
             Value = JsonSerializer.Serialize(payload),
             CreatedAt = now,
             UpdatedAt = now,
-            Version = Guid.NewGuid()
+            Version = guidGenerator.NewV4()
         };
     }
 }

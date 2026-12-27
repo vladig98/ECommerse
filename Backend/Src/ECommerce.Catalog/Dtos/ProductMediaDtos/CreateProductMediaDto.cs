@@ -1,6 +1,6 @@
 ﻿namespace ECommerce.Catalog.Dtos.ProductMediaDtos;
 
-public record class CreateProductMediaDto
+public sealed record class CreateProductMediaDto
 (
     string Url,
     string? AltText,

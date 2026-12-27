@@ -6,15 +6,17 @@ public class VariantAttributeConfiguration : BaseModelConfiguration<VariantAttri
     {
         base.Configure(builder);
 
-        builder.ToTable("VariantAttributes");
+        builder.ToTable("VariantAttributes", t => t.HasCheckConstraint(
+            "CK_VariantAttributes_Name_Length",
+            $"char_length(\"{nameof(VariantAttributeModel.Name)}\") <= {Constants.VariantAttributeNameMaxLength}"));
 
         builder.Property(va => va.Name)
             .HasColumnType("citext")
-            .HasMaxLength(50)
+            .HasMaxLength(Constants.VariantAttributeNameMaxLength)
             .IsRequired();
 
         builder.Property(va => va.Value)
-            .HasMaxLength(100)
+            .HasMaxLength(Constants.VariantAttributeValueMaxLength)
             .IsRequired();
 
         builder.HasIndex(va => new { va.Name, va.Value })

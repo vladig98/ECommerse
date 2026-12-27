@@ -1,6 +1,6 @@
 ﻿namespace ECommerce.Catalog.Dtos.Schema;
 
-public record class OfferJsonLdDto
+public sealed record class OfferJsonLdDto
 (
     [property: JsonPropertyName("@type")] string Type = "Offer",
     [property: JsonPropertyName("sku")] string? Sku = null,

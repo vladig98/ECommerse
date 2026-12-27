@@ -1,6 +1,6 @@
 ﻿namespace ECommerce.Catalog.Dtos.Products;
 
-public record class ProductDto
+public sealed record class ProductDto
 (
     Guid Id,
     DateTime CreatedAt,

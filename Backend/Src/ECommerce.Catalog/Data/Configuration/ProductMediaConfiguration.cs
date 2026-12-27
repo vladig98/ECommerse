@@ -9,11 +9,11 @@ public class ProductMediaConfiguration : BaseModelConfiguration<ProductMedia>
         builder.ToTable("ProductMedia");
 
         builder.Property(pm => pm.Url)
-            .HasMaxLength(2048)
+            .HasMaxLength(Constants.ProductMediaUrlMaxLength)
             .IsRequired();
 
         builder.Property(pm => pm.AltText)
-            .HasMaxLength(255);
+            .HasMaxLength(Constants.ProductMediaAltTextMaxLength);
 
         builder.Property(pm => pm.Type)
             .HasConversion<int>()

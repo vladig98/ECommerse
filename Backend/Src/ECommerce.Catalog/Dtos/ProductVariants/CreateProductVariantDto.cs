@@ -1,6 +1,6 @@
 ﻿namespace ECommerce.Catalog.Dtos.ProductVariants;
 
-public record class CreateProductVariantDto
+public sealed record class CreateProductVariantDto
 (
     string Sku,
     decimal BasePrice,

@@ -2,13 +2,16 @@
 
 public class CategoryRepository(MainDbContext dbContext, ILogger logger) : ICategoryRepository
 {
+    private readonly ILogger _logger = logger.ForContext<CategoryRepository>();
+
     public async Task<Category> AddAsync(Category category, CancellationToken token)
     {
-        logger.Debug("Executing INSERT for new Category in database.");
+        _logger.Debug("Executing INSERT for new Category in database.");
 
         dbContext.Categories.Add(category);
         await dbContext.SaveChangesAsync(token);
 
+        // Pulls related entities
         Category? createdCategory = await GetAsync(category.Id, token);
 
         return createdCategory!;
@@ -19,10 +22,11 @@ public class CategoryRepository(MainDbContext dbContext, ILogger logger) : ICate
         Category? category = await GetAsync(id, token);
         if (category is null)
         {
+            _logger.Debug("Category '{CategoryId}' not found during DELETE.", id);
             return category;
         }
 
-        logger.Debug("Executing DELETE for Category '{CategoryId}' in database.", id);
+        _logger.Debug("Executing DELETE for Category '{CategoryId}' in database.", id);
 
         dbContext.Entry(category).Property(p => p.Version).OriginalValue = version;
         dbContext.Categories.Remove(category);
@@ -34,7 +38,7 @@ public class CategoryRepository(MainDbContext dbContext, ILogger logger) : ICate
 
     public async Task<PagedResult<Category>> GetAllAsync(int pageNumber = 1, int itemsPerPage = 100, CancellationToken token = default)
     {
-        logger.Debug("Executing COUNT and SELECT for paginated Categories.");
+        _logger.Debug("Executing COUNT and SELECT for paginated Categories.");
 
         int totalCount = await dbContext.Categories.CountAsync(token);
         int totalPages = (int)Math.Ceiling(totalCount / (double)itemsPerPage);
@@ -56,7 +60,7 @@ public class CategoryRepository(MainDbContext dbContext, ILogger logger) : ICate
 
     public async Task<Category?> GetAsync(Guid id, CancellationToken token)
     {
-        logger.Debug("Executing SELECT for Category '{CategoryId}'.", id);
+        _logger.Debug("Executing SELECT for Category '{CategoryId}'.", id);
 
         return await dbContext.Categories
                 .GetAllRelatedEntities()
@@ -65,7 +69,7 @@ public class CategoryRepository(MainDbContext dbContext, ILogger logger) : ICate
 
     public async Task UpdateAsync(Category category, Guid version, CancellationToken token)
     {
-        logger.Debug("Executing UPDATE for Category '{CategoryId}' in database.", category.Id);
+        _logger.Debug("Executing UPDATE for Category '{CategoryId}' in database.", category.Id);
 
         dbContext.Entry(category).Property(p => p.Version).OriginalValue = version;
         await dbContext.SaveChangesAsync(token);

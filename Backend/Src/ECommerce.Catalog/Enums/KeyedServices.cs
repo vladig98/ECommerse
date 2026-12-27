@@ -3,9 +3,14 @@
 public enum KeyedServices
 {
     CategoryService,
+
     CachedCategoryService,
+
     ProductService,
+
     CachedProductService,
+
     AttributeService,
+
     CachedAttributeService
 }

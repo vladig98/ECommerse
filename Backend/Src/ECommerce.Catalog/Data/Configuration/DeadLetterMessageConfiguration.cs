@@ -6,12 +6,14 @@ public class DeadLetterMessageConfiguration : BaseModelConfiguration<DeadLetterM
     {
         base.Configure(builder);
 
+        builder.ToTable("DeadLetterMessages");
+
         builder.Property(e => e.Source)
-            .HasMaxLength(100)
+            .HasMaxLength(Constants.DeadLetterSourceMaxLength)
             .IsRequired();
 
         builder.Property(e => e.EventType)
-            .HasMaxLength(255);
+            .HasMaxLength(Constants.DeadLetterEventTypeMaxLength);
 
         builder.Property(e => e.ErrorReason)
             .IsRequired();

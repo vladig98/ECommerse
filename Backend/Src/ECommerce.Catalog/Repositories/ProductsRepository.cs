@@ -2,13 +2,16 @@
 
 public class ProductsRepository(MainDbContext dbContext, ILogger logger) : IProductsRepository
 {
+    private readonly ILogger _logger = logger.ForContext<ProductsRepository>();
+
     public async Task<Product> AddAsync(Product product, CancellationToken token)
     {
-        logger.Debug("Executing INSERT for new Product in database.");
+        _logger.Debug("Executing INSERT for new Product in database.");
 
         dbContext.Products.Add(product);
         await dbContext.SaveChangesAsync(token);
 
+        // Pulls related entities
         Product? createdProduct = await GetAsync(product.Id, token);
 
         return createdProduct!;
@@ -19,10 +22,11 @@ public class ProductsRepository(MainDbContext dbContext, ILogger logger) : IProd
         Product? product = await GetAsync(id, token);
         if (product is null)
         {
+            _logger.Debug("Product '{ProductId}' not found during DELETE.", id);
             return product;
         }
 
-        logger.Debug("Executing DELETE for Product '{ProductId}' in database.", id);
+        _logger.Debug("Executing DELETE for Product '{ProductId}' in database.", id);
 
         dbContext.Entry(product).Property(p => p.Version).OriginalValue = version;
         dbContext.Products.Remove(product);
@@ -34,7 +38,7 @@ public class ProductsRepository(MainDbContext dbContext, ILogger logger) : IProd
 
     public async Task<PagedResult<Product>> GetAllAsync(int pageNumber = 1, int itemsPerPage = 100, CancellationToken token = default)
     {
-        logger.Debug("Executing COUNT and SELECT for paginated Products.");
+        _logger.Debug("Executing COUNT and SELECT for paginated Products.");
 
         int totalCount = await dbContext.Products.CountAsync(token);
         int totalPages = (int)Math.Ceiling(totalCount / (double)itemsPerPage);
@@ -56,7 +60,7 @@ public class ProductsRepository(MainDbContext dbContext, ILogger logger) : IProd
 
     public async Task<Product?> GetAsync(Guid id, CancellationToken token)
     {
-        logger.Debug("Executing SELECT for Product '{ProductId}'.", id);
+        _logger.Debug("Executing SELECT for Product '{ProductId}'.", id);
 
         return await dbContext.Products
                 .GetAllRelatedEntities()
@@ -65,7 +69,7 @@ public class ProductsRepository(MainDbContext dbContext, ILogger logger) : IProd
 
     public async Task UpdateAsync(Product product, Guid version, CancellationToken token)
     {
-        logger.Debug("Executing UPDATE for Product '{ProductId}' in database.", product.Id);
+        _logger.Debug("Executing UPDATE for Product '{ProductId}' in database.", product.Id);
 
         dbContext.Entry(product).State = EntityState.Modified;
         dbContext.Entry(product).Property(p => p.Version).OriginalValue = version;

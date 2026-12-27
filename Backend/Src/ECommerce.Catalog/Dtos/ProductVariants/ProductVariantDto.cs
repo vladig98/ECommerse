@@ -1,6 +1,6 @@
 ﻿namespace ECommerce.Catalog.Dtos.ProductVariants;
 
-public record class ProductVariantDto
+public sealed record class ProductVariantDto
 (
     Guid Id,
     DateTime CreatedAt,

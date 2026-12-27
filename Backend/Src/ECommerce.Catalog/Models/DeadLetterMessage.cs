@@ -3,10 +3,16 @@
 public class DeadLetterMessage : BaseModel
 {
     public Guid? OriginalMessageId { get; set; }
-    public string Source { get; set; } = string.Empty;
+
+    public required string Source { get; set; }
+
     public string? Key { get; set; }
-    public string EventType { get; set; } = string.Empty;
-    public string Payload { get; set; } = string.Empty;
-    public string ErrorReason { get; set; } = string.Empty;
-    public DateTime FailedAt { get; set; } = DateTime.UtcNow;
+
+    public required string EventType { get; set; }
+
+    public required string Payload { get; set; }
+
+    public required string ErrorReason { get; set; }
+
+    public DateTime FailedAt { get; set; }
 }

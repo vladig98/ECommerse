@@ -3,7 +3,10 @@
 public class CachedCategoryService([FromKeyedServices(KeyedServices.CategoryService)] ICategoryService categoryService, HybridCache hybridCache, ILogger logger) : ICategoryService
 {
     private static readonly CompositeFormat CategoryKeyFormat = CompositeFormat.Parse(CacheKeys.CategoryKey);
+
     private static readonly CompositeFormat PaginatedCategoriesFormat = CompositeFormat.Parse(CacheKeys.PaginatedCategories);
+
+    private readonly ILogger _logger = logger.ForContext<CachedCategoryService>();
 
     public async Task<ApiResponse<CategoryDto>> CreateAsync(string username, CreateCategoryDto dto, CancellationToken token)
     {
@@ -22,7 +25,7 @@ public class CachedCategoryService([FromKeyedServices(KeyedServices.CategoryServ
         }
         catch (Exception ex)
         {
-            logger.Warning(ex, "Failed to update cache for Category '{CategoryId}'", categoryDto.Id);
+            _logger.Warning(ex, "Failed to update cache for Category '{CategoryId}'", categoryDto.Id);
         }
 
         return response;
@@ -45,7 +48,7 @@ public class CachedCategoryService([FromKeyedServices(KeyedServices.CategoryServ
         }
         catch (Exception ex)
         {
-            logger.Warning(ex, "Failed to update cache for Category '{CategoryId}'", categoryDto.Id);
+            _logger.Warning(ex, "Failed to update cache for Category '{CategoryId}'", categoryDto.Id);
         }
 
         return response;
@@ -70,7 +73,7 @@ public class CachedCategoryService([FromKeyedServices(KeyedServices.CategoryServ
             }
             catch (Exception ex)
             {
-                logger.Warning(ex, "Failed to evict failed response from cache for key: {CacheKey}", cacheKey);
+                _logger.Warning(ex, "Failed to evict failed response from cache for key: {CacheKey}", cacheKey);
             }
         }
 
@@ -94,7 +97,7 @@ public class CachedCategoryService([FromKeyedServices(KeyedServices.CategoryServ
             }
             catch (Exception ex)
             {
-                logger.Warning(ex, "Failed to evict failed response from cache for Category '{CategoryId}'", id);
+                _logger.Warning(ex, "Failed to evict failed response from cache for Category '{CategoryId}'", id);
             }
         }
 
@@ -118,7 +121,7 @@ public class CachedCategoryService([FromKeyedServices(KeyedServices.CategoryServ
         }
         catch (Exception ex)
         {
-            logger.Warning(ex, "Failed to update cache for Category '{CategoryId}'", categoryDto.Id);
+            _logger.Warning(ex, "Failed to update cache for Category '{CategoryId}'", categoryDto.Id);
         }
 
         return response;

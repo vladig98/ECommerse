@@ -3,7 +3,10 @@
 public class CachedProductService([FromKeyedServices(KeyedServices.ProductService)] IProductService productService, HybridCache hybridCache, ILogger logger) : IProductService
 {
     private static readonly CompositeFormat ProductKeyFormat = CompositeFormat.Parse(CacheKeys.ProductKey);
+
     private static readonly CompositeFormat PaginatedProductsFormat = CompositeFormat.Parse(CacheKeys.PaginatedProducts);
+
+    private readonly ILogger _logger = logger.ForContext<CachedProductService>();
 
     public async Task<ApiResponse<ProductDto>> CreateAsync(string username, CreateProductDto dto, CancellationToken token)
     {
@@ -22,7 +25,7 @@ public class CachedProductService([FromKeyedServices(KeyedServices.ProductServic
         }
         catch (Exception ex)
         {
-            logger.Warning(ex, "Failed to update cache for Product '{ProductId}'", productDto.Id);
+            _logger.Warning(ex, "Failed to update cache for Product '{ProductId}'", productDto.Id);
         }
 
         return response;
@@ -45,7 +48,7 @@ public class CachedProductService([FromKeyedServices(KeyedServices.ProductServic
         }
         catch (Exception ex)
         {
-            logger.Warning(ex, "Failed to update cache for Product '{ProductId}'", productDto.Id);
+            _logger.Warning(ex, "Failed to update cache for Product '{ProductId}'", productDto.Id);
         }
 
         return response;
@@ -70,7 +73,7 @@ public class CachedProductService([FromKeyedServices(KeyedServices.ProductServic
             }
             catch (Exception ex)
             {
-                logger.Warning(ex, "Failed to evict failed response from cache for key: {CacheKey}", cacheKey);
+                _logger.Warning(ex, "Failed to evict failed response from cache for key: {CacheKey}", cacheKey);
             }
         }
 
@@ -94,7 +97,7 @@ public class CachedProductService([FromKeyedServices(KeyedServices.ProductServic
             }
             catch (Exception ex)
             {
-                logger.Warning(ex, "Failed to evict failed response from cache for Product '{ProductId}'", id);
+                _logger.Warning(ex, "Failed to evict failed response from cache for Product '{ProductId}'", id);
             }
         }
 
@@ -118,7 +121,7 @@ public class CachedProductService([FromKeyedServices(KeyedServices.ProductServic
         }
         catch (Exception ex)
         {
-            logger.Warning(ex, "Failed to update cache for Product '{ProductId}'", productDto.Id);
+            _logger.Warning(ex, "Failed to update cache for Product '{ProductId}'", productDto.Id);
         }
 
         return response;

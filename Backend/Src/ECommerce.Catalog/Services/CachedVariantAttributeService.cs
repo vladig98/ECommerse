@@ -3,7 +3,10 @@
 public class CachedVariantAttributeService([FromKeyedServices(KeyedServices.AttributeService)] IVariantAttributeService variantService, HybridCache hybridCache, ILogger logger) : IVariantAttributeService
 {
     private static readonly CompositeFormat CategoryAttributeFormat = CompositeFormat.Parse(CacheKeys.AttributeKey);
+
     private static readonly CompositeFormat PaginatedAttributesFormat = CompositeFormat.Parse(CacheKeys.PaginatedAttributes);
+
+    private readonly ILogger _logger = logger.ForContext<CachedVariantAttributeService>();
 
     public async Task<ApiResponse<VariantAttributeDto>> CreateAsync(string username, CreateVariantAttributeDto dto, CancellationToken token)
     {
@@ -22,7 +25,7 @@ public class CachedVariantAttributeService([FromKeyedServices(KeyedServices.Attr
         }
         catch (Exception ex)
         {
-            logger.Warning(ex, "Failed to update cache for Attribute '{attributeId}'", attributeDto.Id);
+            _logger.Warning(ex, "Failed to update cache for Attribute '{attributeId}'", attributeDto.Id);
         }
 
         return response;
@@ -45,7 +48,7 @@ public class CachedVariantAttributeService([FromKeyedServices(KeyedServices.Attr
         }
         catch (Exception ex)
         {
-            logger.Warning(ex, "Failed to update cache for Attribute '{attributeId}'", attributeDto.Id);
+            _logger.Warning(ex, "Failed to update cache for Attribute '{attributeId}'", attributeDto.Id);
         }
 
         return response;
@@ -70,7 +73,7 @@ public class CachedVariantAttributeService([FromKeyedServices(KeyedServices.Attr
             }
             catch (Exception ex)
             {
-                logger.Warning(ex, "Failed to evict failed response from cache for key: {CacheKey}", cacheKey);
+                _logger.Warning(ex, "Failed to evict failed response from cache for key: {CacheKey}", cacheKey);
             }
         }
 
@@ -94,7 +97,7 @@ public class CachedVariantAttributeService([FromKeyedServices(KeyedServices.Attr
             }
             catch (Exception ex)
             {
-                logger.Warning(ex, "Failed to evict failed response from cache for Attribute '{AttributeId}'", id);
+                _logger.Warning(ex, "Failed to evict failed response from cache for Attribute '{AttributeId}'", id);
             }
         }
 
@@ -118,7 +121,7 @@ public class CachedVariantAttributeService([FromKeyedServices(KeyedServices.Attr
         }
         catch (Exception ex)
         {
-            logger.Warning(ex, "Failed to update cache for Attribute '{attributeId}'", attributeDto.Id);
+            _logger.Warning(ex, "Failed to update cache for Attribute '{attributeId}'", attributeDto.Id);
         }
 
         return response;

@@ -9,11 +9,11 @@ public class EventMessageConfiguration : BaseModelConfiguration<EventMessage>
         builder.ToTable("EventMessages");
 
         builder.Property(e => e.Key)
-            .HasMaxLength(256)
+            .HasMaxLength(Constants.EventMessageKeyMaxLength)
             .IsRequired();
 
         builder.Property(e => e.EventType)
-            .HasMaxLength(128)
+            .HasMaxLength(Constants.EventMessageEventTypeMaxLength)
             .IsRequired();
 
         builder.Property(e => e.Value)

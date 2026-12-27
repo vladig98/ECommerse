@@ -1,6 +1,6 @@
 ﻿namespace ECommerce.Catalog.Dtos.ProductMediaDtos;
 
-public record class ProductMediaDto
+public sealed record class ProductMediaDto
 (
     Guid Id,
     DateTime CreatedAt,

@@ -1,6 +1,6 @@
 ﻿namespace ECommerce.Catalog.Dtos.ProductVariants;
 
-public record class UpdateProductVariantDto
+public sealed record class UpdateProductVariantDto
 (
     Guid Id,
     string Sku,

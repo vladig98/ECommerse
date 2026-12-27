@@ -9,18 +9,18 @@ public class ProductVariantConfiguration : BaseModelConfiguration<ProductVariant
         builder.ToTable("ProductVariants");
 
         builder.Property(pv => pv.Sku)
-            .HasMaxLength(50)
+            .HasMaxLength(Constants.ProductVariantSkuMaxLength)
             .IsRequired();
 
         builder.HasIndex(pv => pv.Sku)
             .IsUnique();
 
         builder.Property(pv => pv.BasePrice)
-            .HasPrecision(18, 2)
+            .HasPrecision(Constants.DecimalPrecision, Constants.DecimalScale)
             .IsRequired();
 
         builder.Property(pv => pv.Gtin)
-            .HasMaxLength(14);
+            .HasMaxLength(Constants.ProductVariantGtinMaxLength);
 
         builder.HasIndex(pv => pv.Gtin)
             .IsUnique()

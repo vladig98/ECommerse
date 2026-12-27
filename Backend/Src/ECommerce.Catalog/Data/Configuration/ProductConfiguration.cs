@@ -9,21 +9,21 @@ public class ProductConfiguration : BaseModelConfiguration<Product>
         builder.ToTable("Products");
 
         builder.Property(p => p.Title)
-            .HasMaxLength(200)
+            .HasMaxLength(Constants.ProductTitleMaxLength)
             .IsRequired();
 
         builder.Property(p => p.Slug)
-            .HasMaxLength(220)
+            .HasMaxLength(Constants.ProductSlugMaxLength)
             .IsRequired();
 
         builder.HasIndex(p => p.Slug)
             .IsUnique();
 
         builder.Property(p => p.Description)
-            .HasMaxLength(2000);
+            .HasMaxLength(Constants.ProductDescriptionMaxLength);
 
         builder.Property(p => p.Brand)
-            .HasMaxLength(100);
+            .HasMaxLength(Constants.ProductBrandNameMaxLength);
 
         builder.Property(p => p.IsActive)
             .HasDefaultValue(true);

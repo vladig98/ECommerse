@@ -2,10 +2,12 @@
 
 public abstract class BaseModel
 {
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    public Guid Id { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+
+    public DateTime UpdatedAt { get; set; }
 
     [ConcurrencyCheck]
-    public Guid Version { get; set; } = Guid.NewGuid();
+    public Guid Version { get; set; }
 }

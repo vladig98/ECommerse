@@ -1,6 +1,6 @@
 ﻿namespace ECommerce.Catalog.Dtos.Products;
 
-public record class CreateProductDto
+public sealed record class CreateProductDto
 (
     string Title,
     string Slug,

@@ -1,4 +1,6 @@
-﻿namespace ECommerce.Catalog.Extensions;
+﻿using ECommerce.Catalog.Settings;
+
+namespace ECommerce.Catalog.Extensions;
 
 public static class WebBuilderExtensions
 {
@@ -183,6 +185,10 @@ public static class WebBuilderExtensions
             // Background Services
             builder.Services.AddHostedService<OutboxPublisherService>();
             builder.Services.AddHostedService<InventoryConsumerService>();
+
+            // System Helpers
+            builder.Services.AddSingleton(TimeProvider.System);
+            builder.Services.AddSingleton<IGuidGenerator, GuidGenerator>();
 
             return builder;
         }
