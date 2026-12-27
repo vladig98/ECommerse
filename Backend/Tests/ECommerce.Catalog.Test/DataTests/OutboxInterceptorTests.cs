@@ -6,12 +6,18 @@ public class OutboxInterceptorTests : IDisposable
     private bool isDisposed;
     private IntPtr nativeResource = Marshal.AllocHGlobal(100);
 
+    private readonly Mock<IGuidGenerator> guidGeneratorMock = new();
+    private readonly FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+
     public OutboxInterceptorTests()
     {
+        guidGeneratorMock.Setup(x => x.NewV4()).Returns(() => Guid.NewGuid());
+        guidGeneratorMock.Setup(x => x.NewV7()).Returns(() => Guid.CreateVersion7());
+
         // Explicitly register the interceptor under test
         DbContextOptions<MainDbContext> options = new DbContextOptionsBuilder<MainDbContext>()
             .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
-            .AddInterceptors(new OutboxInterceptor())
+            .AddInterceptors(new OutboxInterceptor(timeProvider, guidGeneratorMock.Object))
             .Options;
 
         _dbContext = new MainDbContext(options);
@@ -48,6 +54,13 @@ public class OutboxInterceptorTests : IDisposable
     public async Task SavingChangesAsyncGeneratesProductCreatedEventWhenProductAdded()
     {
         // Arrange
+        Guid expectedId = Guid.CreateVersion7();
+        Guid expectedVersion = Guid.NewGuid();
+        DateTime expectedTime = timeProvider.GetUtcNow().UtcDateTime;
+
+        guidGeneratorMock.Setup(x => x.NewV7()).Returns(expectedId);
+        guidGeneratorMock.Setup(x => x.NewV4()).Returns(expectedVersion);
+
         Category category = new() { Id = Guid.NewGuid(), Name = "Electronics", Slug = "electronics" };
         Product product = new() { Id = Guid.NewGuid(), Title = "Laptop", Slug = "laptop", Category = category };
 
@@ -63,6 +76,10 @@ public class OutboxInterceptorTests : IDisposable
 
         Assert.NotNull(outboxMessage);
         Assert.Contains("Laptop", outboxMessage.Value, StringComparison.Ordinal);
+        Assert.Equal(expectedId, outboxMessage.Id);
+        Assert.Equal(expectedVersion, outboxMessage.Version);
+        Assert.Equal(expectedTime, outboxMessage.CreatedAt);
+        Assert.Equal(expectedTime, outboxMessage.UpdatedAt);
     }
 
     [Fact]
@@ -175,7 +192,7 @@ public class OutboxInterceptorTests : IDisposable
     public async Task SavingChangesAsyncGracefullyHandlesNullContext()
     {
         // Arrange
-        AuditInterceptor interceptor = new(); // Or OutboxInterceptor
+        OutboxInterceptor interceptor = new(timeProvider, guidGeneratorMock.Object);
 
         // Pass null! for eventDefinition, messageGenerator, and context
         DbContextEventData eventData = new(

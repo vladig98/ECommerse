@@ -14,6 +14,7 @@ public class CachedProductServiceTests
         _innerServiceMock = new Mock<IProductService>();
         _cacheFake = new TestHybridCache();
         _loggerMock = new Mock<ILogger>();
+        _loggerMock.Setup(x => x.ForContext<CachedProductService>()).Returns(_loggerMock.Object);
 
         _cachedService = new CachedProductService(_innerServiceMock.Object, _cacheFake, _loggerMock.Object);
     }

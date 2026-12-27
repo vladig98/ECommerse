@@ -10,6 +10,7 @@ public class ProductServiceTests
     {
         _repositoryMock = new Mock<IProductsRepository>();
         _loggerMock = new Mock<ILogger>();
+        _loggerMock.Setup(x => x.ForContext<ProductService>()).Returns(_loggerMock.Object);
         _service = new ProductService(_repositoryMock.Object, _loggerMock.Object);
     }
 
@@ -27,7 +28,7 @@ public class ProductServiceTests
             Id = Guid.NewGuid(),
             Title = "Laptop",
             Slug = "laptop",
-            Category = new Category { Id = categoryId, Name = "Electronics" }
+            Category = new Category { Id = categoryId, Name = "Electronics", Slug = "electronics" }
         };
 
         _repositoryMock.Setup(x => x.AddAsync(It.IsAny<Product>(), It.IsAny<CancellationToken>()))
@@ -255,7 +256,7 @@ public class ProductServiceTests
         Guid id = Guid.NewGuid();
         Guid version = Guid.NewGuid();
         Guid categoryId = Guid.NewGuid();
-        Product existingProduct = new() { Id = id, Title = "Old Title", Slug = "old-slug", Category = new Category { Id = categoryId } };
+        Product existingProduct = new() { Id = id, Title = "Old Title", Slug = "old-slug", Category = new Category { Id = categoryId, Name = "Category", Slug = "category" } };
 
         UpdateProductDto dto = new("New Title", "new-slug", "Desc", "Brand", true, categoryId, [], []);
 
@@ -296,7 +297,7 @@ public class ProductServiceTests
     {
         // Arrange
         Guid id = Guid.NewGuid();
-        Product existingProduct = new() { Id = id };
+        Product existingProduct = new() { Id = id, Slug = "product", Title = "Product" };
         UpdateProductDto dto = new("New Title", "new-slug", "Desc", "Brand", true, Guid.NewGuid(), [], []);
 
         _repositoryMock.Setup(x => x.GetAsync(id, It.IsAny<CancellationToken>()))
@@ -317,7 +318,7 @@ public class ProductServiceTests
     {
         // Arrange
         Guid id = Guid.NewGuid();
-        Product existingProduct = new() { Id = id };
+        Product existingProduct = new() { Id = id, Slug = "product", Title = "Product" };
         UpdateProductDto dto = new("New Title", "new-slug", "Desc", "Brand", true, Guid.NewGuid(), [], []);
 
         _repositoryMock.Setup(x => x.GetAsync(id, It.IsAny<CancellationToken>()))
@@ -339,7 +340,7 @@ public class ProductServiceTests
     {
         // Arrange
         Guid id = Guid.NewGuid();
-        Product existingProduct = new() { Id = id };
+        Product existingProduct = new() { Id = id, Slug = "product", Title = "Product" };
         UpdateProductDto dto = new("New Title", "new-slug", "Desc", "Brand", true, Guid.NewGuid(), [], []);
 
         _repositoryMock.Setup(x => x.GetAsync(id, It.IsAny<CancellationToken>()))

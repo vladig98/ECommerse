@@ -14,6 +14,7 @@ public class CachedVariantAttributeServiceTests
         _innerServiceMock = new Mock<IVariantAttributeService>();
         _cacheFake = new TestHybridCache();
         _loggerMock = new Mock<ILogger>();
+        _loggerMock.Setup(x => x.ForContext<CachedVariantAttributeService>()).Returns(_loggerMock.Object);
 
         _cachedService = new CachedVariantAttributeService(_innerServiceMock.Object, _cacheFake, _loggerMock.Object);
     }

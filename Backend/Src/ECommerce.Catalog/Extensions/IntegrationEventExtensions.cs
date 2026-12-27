@@ -7,7 +7,7 @@ public static class IntegrationEventExtensions
         public ProcessedEvent ToProcessedEvent()
         {
             return new ProcessedEvent()
-            { 
+            {
                 Id = integrationEvent.EventId
             };
         }

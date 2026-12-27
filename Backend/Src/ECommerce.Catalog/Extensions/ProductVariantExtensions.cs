@@ -118,7 +118,7 @@ public static class ProductVariantExtensions
     {
         HashSet<Guid> incomingIds = [.. updateProductVariantDto.Attributes];
         HashSet<Guid> existingIds = [.. productVariant.VariantAttributes.Select(x => x.AttributeId)];
-        
+
         List<ProductVariantAttributeModel> toRemove = [];
         foreach (ProductVariantAttributeModel variantAttribute in productVariant.VariantAttributes)
         {

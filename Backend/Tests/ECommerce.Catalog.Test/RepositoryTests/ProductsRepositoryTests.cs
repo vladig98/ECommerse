@@ -16,6 +16,7 @@ public class ProductsRepositoryTests : IDisposable
 
         _dbContext = new MainDbContext(options);
         _loggerMock = new Mock<ILogger>();
+        _loggerMock.Setup(x => x.ForContext<ProductsRepository>()).Returns(_loggerMock.Object);
         _productsRepository = new ProductsRepository(_dbContext, _loggerMock.Object);
     }
 
@@ -54,14 +55,15 @@ public class ProductsRepositoryTests : IDisposable
         _dbContext.Categories.Add(new Category { Id = categoryId, Name = "Test Category", Slug = "test-category" });
         await _dbContext.SaveChangesAsync(CancellationToken.None);
 
-        Product product = new() { Title = "Gaming Laptop", Slug = "gaming-laptop", CategoryId = categoryId };
+        Guid id = Guid.NewGuid();
+        Product product = new() { Id = id, Title = "Gaming Laptop", Slug = "gaming-laptop", CategoryId = categoryId };
 
         // Act
         Product created = await _productsRepository.AddAsync(product, CancellationToken.None);
 
         // Assert
         Assert.NotNull(created);
-        Assert.NotEqual(Guid.Empty, created.Id);
+        Assert.Equal(id, created.Id);
         Assert.Equal("Gaming Laptop", created.Title);
         Assert.Equal(1, _dbContext.Products.Count());
     }

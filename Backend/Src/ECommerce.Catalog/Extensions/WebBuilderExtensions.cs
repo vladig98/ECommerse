@@ -1,6 +1,4 @@
-﻿using ECommerce.Catalog.Settings;
-
-namespace ECommerce.Catalog.Extensions;
+﻿namespace ECommerce.Catalog.Extensions;
 
 public static class WebBuilderExtensions
 {

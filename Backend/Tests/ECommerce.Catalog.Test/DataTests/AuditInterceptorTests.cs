@@ -6,12 +6,18 @@ public class AuditInterceptorTests : IDisposable
     private bool isDisposed;
     private IntPtr nativeResource = Marshal.AllocHGlobal(100);
 
+    private readonly Mock<IGuidGenerator> guidGeneratorMock = new();
+    private readonly FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+
     public AuditInterceptorTests()
     {
+        guidGeneratorMock.Setup(x => x.NewV4()).Returns(() => Guid.NewGuid());
+        guidGeneratorMock.Setup(x => x.NewV7()).Returns(() => Guid.CreateVersion7());
+
         // Explicitly register the interceptor under test
         DbContextOptions<MainDbContext> options = new DbContextOptionsBuilder<MainDbContext>()
             .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
-            .AddInterceptors(new AuditInterceptor())
+            .AddInterceptors(new AuditInterceptor(timeProvider, guidGeneratorMock.Object))
             .Options;
 
         _dbContext = new MainDbContext(options);
@@ -48,6 +54,13 @@ public class AuditInterceptorTests : IDisposable
     public async Task SavingChangesAsyncSetsAuditPropertiesOnAddedEntity()
     {
         // Arrange
+        Guid expectedId = Guid.CreateVersion7();
+        Guid expectedVersion = Guid.NewGuid();
+        DateTime expectedTime = timeProvider.GetUtcNow().UtcDateTime;
+
+        guidGeneratorMock.Setup(x => x.NewV7()).Returns(expectedId);
+        guidGeneratorMock.Setup(x => x.NewV4()).Returns(expectedVersion);
+
         Category newCategory = new()
         {
             Name = "Test",
@@ -63,28 +76,29 @@ public class AuditInterceptorTests : IDisposable
         await _dbContext.SaveChangesAsync(CancellationToken.None);
 
         // Assert
-        Assert.NotEqual(DateTime.MinValue, newCategory.CreatedAt);
-        Assert.NotEqual(DateTime.MinValue, newCategory.UpdatedAt);
-        Assert.NotEqual(Guid.Empty, newCategory.Version);
-
-        // CreatedAt and UpdatedAt should be practically identical
-        Assert.Equal(newCategory.CreatedAt, newCategory.UpdatedAt, TimeSpan.FromSeconds(1));
+        Assert.Equal(expectedId, newCategory.Id);
+        Assert.Equal(expectedVersion, newCategory.Version);
+        Assert.Equal(expectedTime, newCategory.CreatedAt);
+        Assert.Equal(expectedTime, newCategory.UpdatedAt);
     }
 
     [Fact]
     public async Task SavingChangesAsyncUpdatesAuditPropertiesOnModifiedEntity()
     {
         // Arrange
+        Guid updatedVersion = Guid.NewGuid();
+        guidGeneratorMock.SetupSequence(x => x.NewV4())
+            .Returns(Guid.NewGuid())
+            .Returns(updatedVersion);
+
         Category category = new() { Name = "Test", Slug = "test" };
         _dbContext.Categories.Add(category);
         await _dbContext.SaveChangesAsync(CancellationToken.None);
 
         DateTime originalCreatedAt = category.CreatedAt;
-        DateTime originalUpdatedAt = category.UpdatedAt;
-        Guid originalVersion = category.Version;
+        Guid originalId = category.Id;
 
-        // Simulate some time passing
-        await Task.Delay(100, CancellationToken.None);
+        timeProvider.Advance(TimeSpan.FromMinutes(5));
 
         // Act
         category.Name = "Updated Test";
@@ -93,15 +107,16 @@ public class AuditInterceptorTests : IDisposable
 
         // Assert
         Assert.Equal(originalCreatedAt, category.CreatedAt); // CreatedAt MUST NOT change
-        Assert.NotEqual(originalUpdatedAt, category.UpdatedAt); // UpdatedAt MUST change
-        Assert.NotEqual(originalVersion, category.Version); // Version MUST change
+        Assert.Equal(originalId, category.Id); // Id MUST NOT change
+        Assert.Equal(originalCreatedAt.AddMinutes(5), category.UpdatedAt); // UpdatedAt MUST change
+        Assert.Equal(updatedVersion, category.Version); // Version MUST change
     }
 
     [Fact]
     public async Task SavingChangesAsyncGracefullyHandlesNullContext()
     {
         // Arrange
-        AuditInterceptor interceptor = new(); // Or OutboxInterceptor
+        AuditInterceptor interceptor = new(timeProvider, guidGeneratorMock.Object);
 
         // Pass null! for eventDefinition, messageGenerator, and context
         DbContextEventData eventData = new(

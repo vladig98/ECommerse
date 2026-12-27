@@ -14,6 +14,7 @@ public class CachedCategoryServiceTests
         _innerServiceMock = new Mock<ICategoryService>();
         _cacheFake = new TestHybridCache();
         _loggerMock = new Mock<ILogger>();
+        _loggerMock.Setup(x => x.ForContext<CachedCategoryService>()).Returns(_loggerMock.Object);
 
         _cachedService = new CachedCategoryService(_innerServiceMock.Object, _cacheFake, _loggerMock.Object);
     }

@@ -1,7 +1,7 @@
 ﻿namespace ECommerce.Catalog.Repositories;
 
 public class VariantAttributeRepository(
-    MainDbContext dbContext, 
+    MainDbContext dbContext,
     ILogger logger) : IVariantAttributeRepository
 {
     private readonly ILogger _logger = logger.ForContext<VariantAttributeRepository>();

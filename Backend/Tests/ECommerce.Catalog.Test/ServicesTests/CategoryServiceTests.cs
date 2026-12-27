@@ -10,6 +10,7 @@ public class CategoryServiceTests
     {
         _repositoryMock = new Mock<ICategoryRepository>();
         _loggerMock = new Mock<ILogger>();
+        _loggerMock.Setup(x => x.ForContext<CategoryService>()).Returns(_loggerMock.Object);
         _service = new CategoryService(_repositoryMock.Object, _loggerMock.Object);
     }
 
@@ -269,7 +270,7 @@ public class CategoryServiceTests
     {
         // Arrange
         Guid id = Guid.NewGuid();
-        Category existingCategory = new() { Id = id };
+        Category existingCategory = new() { Id = id, Name = "Category", Slug = "category" };
 
         _repositoryMock.Setup(x => x.GetAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(existingCategory);
@@ -289,7 +290,7 @@ public class CategoryServiceTests
     {
         // Arrange
         Guid id = Guid.NewGuid();
-        Category existingCategory = new() { Id = id };
+        Category existingCategory = new() { Id = id, Name = "Category", Slug = "category" };
 
         _repositoryMock.Setup(x => x.GetAsync(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(existingCategory);

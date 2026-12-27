@@ -16,6 +16,7 @@ public class VariantAttributeRepositoryTests : IDisposable
 
         _dbContext = new MainDbContext(options);
         _loggerMock = new Mock<ILogger>();
+        _loggerMock.Setup(x => x.ForContext<VariantAttributeRepository>()).Returns(_loggerMock.Object);
         _repository = new VariantAttributeRepository(_dbContext, _loggerMock.Object);
     }
 
@@ -50,14 +51,15 @@ public class VariantAttributeRepositoryTests : IDisposable
     public async Task TestAddAsyncSuccessfullyInsertsAttribute()
     {
         // Arrange
-        VariantAttributeModel attr = new() { Name = "Color", Value = "Red" };
+        Guid id = Guid.NewGuid();
+        VariantAttributeModel attr = new() { Id = id, Name = "Color", Value = "Red" };
 
         // Act
         VariantAttributeModel created = await _repository.AddAsync(attr, CancellationToken.None);
 
         // Assert
         Assert.NotNull(created);
-        Assert.NotEqual(Guid.Empty, created.Id);
+        Assert.Equal(id, created.Id);
         Assert.Equal("Color", created.Name);
         Assert.Equal("Red", created.Value);
         Assert.Equal(1, _dbContext.VariantAttributes.Count());

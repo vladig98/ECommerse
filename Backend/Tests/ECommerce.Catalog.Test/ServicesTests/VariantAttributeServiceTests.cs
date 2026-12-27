@@ -10,6 +10,7 @@ public class VariantAttributeServiceTests
     {
         _repositoryMock = new Mock<IVariantAttributeRepository>();
         _loggerMock = new Mock<ILogger>();
+        _loggerMock.Setup(x => x.ForContext<VariantAttributeService>()).Returns(_loggerMock.Object);
         _service = new VariantAttributeService(_repositoryMock.Object, _loggerMock.Object);
     }
 
@@ -286,7 +287,7 @@ public class VariantAttributeServiceTests
     {
         // Arrange
         Guid id = Guid.NewGuid();
-        VariantAttributeModel existingAttribute = new() { Id = id };
+        VariantAttributeModel existingAttribute = new() { Id = id, Name = "color", Value = "black" };
         UpdateVariantAttributeDto dto = new("Color", "New Blue");
 
         _repositoryMock.Setup(x => x.GetAsync(id, It.IsAny<CancellationToken>()))
@@ -307,7 +308,7 @@ public class VariantAttributeServiceTests
     {
         // Arrange
         Guid id = Guid.NewGuid();
-        VariantAttributeModel existingAttribute = new() { Id = id };
+        VariantAttributeModel existingAttribute = new() { Id = id, Name = "color", Value = "black" };
         UpdateVariantAttributeDto dto = new("Color", "New Blue");
 
         _repositoryMock.Setup(x => x.GetAsync(id, It.IsAny<CancellationToken>()))
@@ -329,7 +330,7 @@ public class VariantAttributeServiceTests
     {
         // Arrange
         Guid id = Guid.NewGuid();
-        VariantAttributeModel existingAttribute = new() { Id = id };
+        VariantAttributeModel existingAttribute = new() { Id = id, Name = "color", Value = "black" };
         UpdateVariantAttributeDto dto = new("Color", "New Blue");
 
         _repositoryMock.Setup(x => x.GetAsync(id, It.IsAny<CancellationToken>()))

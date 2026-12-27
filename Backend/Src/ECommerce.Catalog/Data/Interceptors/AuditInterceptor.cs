@@ -1,7 +1,7 @@
 ﻿namespace ECommerce.Catalog.Data.Interceptors;
 
 public class AuditInterceptor(
-    TimeProvider timeProvider, 
+    TimeProvider timeProvider,
     IGuidGenerator guidGenerator) : SaveChangesInterceptor
 {
     public override ValueTask<InterceptionResult<int>> SavingChangesAsync(

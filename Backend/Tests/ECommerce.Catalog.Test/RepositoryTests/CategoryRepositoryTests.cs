@@ -16,6 +16,7 @@ public class CategoryRepositoryTests : IDisposable
 
         _dbContext = new MainDbContext(options);
         _loggerMock = new Mock<ILogger>();
+        _loggerMock.Setup(x => x.ForContext<CategoryRepository>()).Returns(_loggerMock.Object);
         _categoryRepository = new CategoryRepository(_dbContext, _loggerMock.Object);
     }
 
@@ -50,20 +51,20 @@ public class CategoryRepositoryTests : IDisposable
     public async Task TestAddAsync()
     {
         // Arrange
-        Category category = new() { Name = "Laptops", Slug = "laptops" };
+        Guid id = Guid.NewGuid();
+        Category category = new() { Id = id, Name = "Laptops", Slug = "laptops" };
 
         // Act
         Category created = await _categoryRepository.AddAsync(category, CancellationToken.None);
 
         // Assert
         Assert.NotNull(created);
-        Assert.NotEqual(Guid.Empty, created.Id);
+        Assert.Equal(id, created.Id);
         Assert.Equal(1, _dbContext.Categories.Count());
 
         EntityEntry<Category> trackedEntity = _dbContext.ChangeTracker.Entries<Category>().Single();
         Assert.Equal(EntityState.Unchanged, trackedEntity.State);
 
-        Assert.Equal(category.Id, created.Id);
         Assert.Equal(category.Name, created.Name);
         Assert.Equal(category.Slug, created.Slug);
         Assert.Equal(category.ParentCategoryId, created.ParentCategoryId);
