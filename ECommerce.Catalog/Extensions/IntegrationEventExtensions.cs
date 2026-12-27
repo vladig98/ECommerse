@@ -1,0 +1,27 @@
+﻿namespace ECommerce.Catalog.Extensions;
+
+public static class IntegrationEventExtensions
+{
+    extension(IntegrationEvent integrationEvent)
+    {
+        public ProcessedEvent ToProcessedEvent()
+        {
+            return new ProcessedEvent()
+            { 
+                Id = integrationEvent.EventId
+            };
+        }
+
+        public DeadLetterMessage ToDeadLetter(string error)
+        {
+            return new DeadLetterMessage()
+            {
+                OriginalMessageId = integrationEvent.EventId,
+                Source = "InventoryConsumer",
+                EventType = integrationEvent.EventType,
+                Payload = JsonSerializer.Serialize((object)integrationEvent.Payload),
+                ErrorReason = error
+            };
+        }
+    }
+}
