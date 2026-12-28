@@ -127,11 +127,11 @@ public class ProductService(
             }
 
             product.Update(dto);
-            await productRepository.UpdateAsync(product, version, token);
+            Product updatedProduct = await productRepository.UpdateAsync(product, version, token);
 
-            _logger.Information("Successfully updated product '{ProductTitle}' (ID: {ProductId}). User: '{Username}'.", product.Title, id, username);
+            _logger.Information("Successfully updated product '{ProductTitle}' (ID: {ProductId}). User: '{Username}'.", updatedProduct.Title, id, username);
 
-            return ApiResponse<ProductDto>.Success(product.ToDto());
+            return ApiResponse<ProductDto>.Success(updatedProduct.ToDto());
         }
         catch (DbUpdateConcurrencyException conflict)
         {

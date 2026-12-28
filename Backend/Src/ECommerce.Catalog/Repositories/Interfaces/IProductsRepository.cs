@@ -8,7 +8,7 @@ public interface IProductsRepository
 
     Task<Product> AddAsync(Product product, CancellationToken token);
 
-    Task UpdateAsync(Product product, Guid version, CancellationToken token);
+    Task<Product> UpdateAsync(Product product, Guid version, CancellationToken token);
 
     Task<Product?> DeleteAsync(Guid id, Guid version, CancellationToken token);
 }

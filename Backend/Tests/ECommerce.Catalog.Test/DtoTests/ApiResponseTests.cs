@@ -87,6 +87,21 @@ public class ApiResponseTests
     }
 
     [Fact]
+    public void ToErrorResultMapsBadRequestToBadRequestResult()
+    {
+        // Arrange
+        ApiResponse<string> response = ApiResponse<string>.BadRequest("Invalid parent");
+
+        // Act
+        IResult result = response.ToErrorResult();
+
+        // Assert
+        BadRequest<string?> typedResult = Assert.IsType<BadRequest<string?>>(result);
+        Assert.Equal(StatusCodes.Status400BadRequest, typedResult.StatusCode);
+        Assert.Equal("Invalid parent", typedResult.Value);
+    }
+
+    [Fact]
     public void ToErrorResultMapsConflictToPreconditionFailedResult()
     {
         // Arrange

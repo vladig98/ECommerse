@@ -16,6 +16,9 @@ public static class ApiResponseExtensions
         public static ApiResponse<T> Conflict(string? error) =>
             new(Error: error, Code: ErrorCodes.Conflict);
 
+        public static ApiResponse<T> BadRequest(string? error) =>
+            new(Error: error, Code: ErrorCodes.BadRequest);
+
         public static ApiResponse<T> FromResponse<T2>(ApiResponse<T2> response) =>
             new(Error: response.Error, Code: response.Code);
 
@@ -24,6 +27,7 @@ public static class ApiResponseExtensions
             return result.Code switch
             {
                 ErrorCodes.NotFound => TypedResults.NotFound(result.Error),
+                ErrorCodes.BadRequest => TypedResults.BadRequest(result.Error),
                 ErrorCodes.Conflict => TypedResults.Json(result.Error, statusCode: StatusCodes.Status412PreconditionFailed),
                 _ => TypedResults.InternalServerError(result.Error)
             };

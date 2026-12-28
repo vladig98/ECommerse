@@ -8,5 +8,7 @@ public enum ErrorCodes
 
     Conflict = 2,
 
-    Generic = 3
+    Generic = 3,
+
+    BadRequest = 4
 }

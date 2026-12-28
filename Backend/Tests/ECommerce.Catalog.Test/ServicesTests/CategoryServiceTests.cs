@@ -239,7 +239,7 @@ public class CategoryServiceTests
             .ReturnsAsync(existingCategory);
 
         _repositoryMock.Setup(x => x.UpdateAsync(existingCategory, version, It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync(existingCategory);
 
         // Act
         ApiResponse<CategoryDto> response = await _service.UpdateAsync("testuser", id, version, dto, CancellationToken.None);
@@ -304,5 +304,27 @@ public class CategoryServiceTests
         // Assert
         Assert.Equal(ErrorCodes.Generic, response.Code);
         Assert.Contains("database constraint was violated", response.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UpdateAsyncReturnsBadRequestWhenParentWouldCreateCycle()
+    {
+        // Arrange
+        Guid id = Guid.NewGuid();
+        Guid parentId = Guid.NewGuid();
+        Category existingCategory = new() { Id = id, Name = "Electronics", Slug = "electronics" };
+
+        _repositoryMock.Setup(x => x.GetAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existingCategory);
+
+        _repositoryMock.Setup(x => x.WouldCreateCycleAsync(id, parentId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        // Act
+        ApiResponse<CategoryDto> response = await _service.UpdateAsync("testuser", id, Guid.NewGuid(), new UpdateCategoryDto("Electronics", "electronics", parentId), CancellationToken.None);
+
+        // Assert
+        Assert.Equal(ErrorCodes.BadRequest, response.Code);
+        _repositoryMock.Verify(x => x.UpdateAsync(It.IsAny<Category>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

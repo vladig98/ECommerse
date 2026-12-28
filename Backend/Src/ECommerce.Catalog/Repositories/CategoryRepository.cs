@@ -40,22 +40,24 @@ public class CategoryRepository(
 
     public async Task<PagedResult<Category>> GetAllAsync(int pageNumber = 1, int itemsPerPage = 100, CancellationToken token = default)
     {
-        _logger.Debug("Executing COUNT and SELECT for paginated Categories.");
+        _logger.Debug("Executing SELECT for all Categories to build a page.");
 
-        int totalCount = await dbContext.Categories.CountAsync(token);
+        // Include only goes one level deep, so load every category and link them in memory
+        List<Category> categories = await dbContext.Categories
+            .AsNoTracking()
+            .OrderByDescending(x => x.CreatedAt)
+            .ThenBy(x => x.Id)
+            .ToListAsync(token);
+
+        LinkCategories(categories);
+
+        int totalCount = categories.Count;
         int totalPages = (int)Math.Ceiling(totalCount / (double)itemsPerPage);
 
         int realPageNumber = Math.Clamp(pageNumber - 1, 0, totalPages);
         int itemsToSkip = realPageNumber * itemsPerPage;
 
-        List<Category> items = await dbContext.Categories
-            .GetAllRelatedEntities()
-            .AsSplitQuery()
-            .AsNoTracking()
-            .OrderByDescending(x => x.CreatedAt)
-            .Skip(itemsToSkip)
-            .Take(itemsPerPage)
-            .ToListAsync(token);
+        List<Category> items = [.. categories.Skip(itemsToSkip).Take(itemsPerPage)];
 
         return new PagedResult<Category>(items, totalCount, pageNumber, itemsPerPage, totalPages);
     }
@@ -64,17 +66,61 @@ public class CategoryRepository(
     {
         _logger.Debug("Executing SELECT for Category '{CategoryId}'.", id);
 
-        return await dbContext.Categories
-                .GetAllRelatedEntities()
-                .AsSplitQuery()
-                .FirstOrDefaultAsync(x => x.Id == id, cancellationToken: token);
+        // Tracking every category lets EF link all the ancestors and descendants
+        await dbContext.Categories.LoadAsync(token);
+
+        return await dbContext.Categories.FindAsync([id], token);
     }
 
-    public async Task UpdateAsync(Category category, Guid version, CancellationToken token)
+    public async Task<Category> UpdateAsync(Category category, Guid version, CancellationToken token)
     {
         _logger.Debug("Executing UPDATE for Category '{CategoryId}' in database.", category.Id);
 
         dbContext.Entry(category).Property(p => p.Version).OriginalValue = version;
         await dbContext.SaveChangesAsync(token);
+
+        // Pulls related entities
+        Category? updatedCategory = await GetAsync(category.Id, token);
+
+        return updatedCategory!;
+    }
+
+    public async Task<bool> WouldCreateCycleAsync(Guid categoryId, Guid? newParentId, CancellationToken token)
+    {
+        _logger.Debug("Checking the ancestors of '{ParentCategoryId}' for Category '{CategoryId}'.", newParentId, categoryId);
+
+        // Stops the walk if the stored data already contains a cycle
+        HashSet<Guid> visited = [];
+        Guid? currentId = newParentId;
+
+        while (currentId is Guid id)
+        {
+            if (id == categoryId || !visited.Add(id))
+            {
+                return true;
+            }
+
+            currentId = await dbContext.Categories
+                .Where(x => x.Id == id)
+                .Select(x => x.ParentCategoryId)
+                .FirstOrDefaultAsync(token);
+        }
+
+        return false;
+    }
+
+    private static void LinkCategories(List<Category> categories)
+    {
+        Dictionary<Guid, Category> categoriesById = categories.ToDictionary(x => x.Id);
+
+        foreach (Category category in categories)
+        {
+            if (category.ParentCategoryId is Guid parentId &&
+                categoriesById.TryGetValue(parentId, out Category? parent))
+            {
+                category.ParentCategory = parent;
+                parent.SubCategories.Add(category);
+            }
+        }
     }
 }

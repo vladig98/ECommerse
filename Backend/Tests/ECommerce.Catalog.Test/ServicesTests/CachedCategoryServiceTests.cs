@@ -311,4 +311,71 @@ public class CachedCategoryServiceTests
         Assert.Equal(ErrorCodes.Conflict, response.Code);
         Assert.Empty(_cacheFake.SetKeys);
     }
+
+    [Fact]
+    public async Task UpdateAsyncClearsOtherCachedCategoriesThatContainIt()
+    {
+        // Arrange: the real HybridCache, because the fake one does not clear entries by tag
+        await using ServiceProvider provider = new ServiceCollection().AddHybridCache().Services.BuildServiceProvider();
+        CachedCategoryService service = new(_innerServiceMock.Object, provider.GetRequiredService<HybridCache>(), _loggerMock.Object);
+
+        Guid childId = Guid.NewGuid();
+        Guid parentId = Guid.NewGuid();
+        Guid version = Guid.NewGuid();
+        UpdateCategoryDto dto = new("New Name", "laptops", parentId);
+        CategoryDto oldChild = new(childId, DateTime.UtcNow, DateTime.UtcNow, version, "Old Name", "laptops", null, []);
+        CategoryDto newChild = oldChild with { Name = "New Name" };
+        CategoryDto oldParent = new(parentId, DateTime.UtcNow, DateTime.UtcNow, Guid.NewGuid(), "Electronics", "electronics", null, [oldChild]);
+
+        _innerServiceMock.SetupSequence(x => x.GetAsync("testuser", parentId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApiResponse<CategoryDto>.Success(oldParent))
+            .ReturnsAsync(ApiResponse<CategoryDto>.Success(oldParent with { SubCategories = [newChild] }));
+
+        _innerServiceMock.Setup(x => x.UpdateAsync("testuser", childId, version, dto, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApiResponse<CategoryDto>.Success(newChild));
+
+        await service.GetAsync("testuser", parentId, CancellationToken.None);
+
+        // Act
+        await service.UpdateAsync("testuser", childId, version, dto, CancellationToken.None);
+        ApiResponse<CategoryDto> parent = await service.GetAsync("testuser", parentId, CancellationToken.None);
+        ApiResponse<CategoryDto> child = await service.GetAsync("testuser", childId, CancellationToken.None);
+
+        // Assert
+        Assert.Equal("New Name", parent.Data?.SubCategories.Single().Name);
+
+        // The updated category itself is still served from the cache
+        Assert.Equal("New Name", child.Data?.Name);
+        _innerServiceMock.Verify(x => x.GetAsync("testuser", childId, It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DeleteAsyncClearsOtherCachedCategoriesThatContainIt()
+    {
+        // Arrange: the real HybridCache, because the fake one does not clear entries by tag
+        await using ServiceProvider provider = new ServiceCollection().AddHybridCache().Services.BuildServiceProvider();
+        CachedCategoryService service = new(_innerServiceMock.Object, provider.GetRequiredService<HybridCache>(), _loggerMock.Object);
+
+        Guid childId = Guid.NewGuid();
+        Guid parentId = Guid.NewGuid();
+        Guid version = Guid.NewGuid();
+        CategoryDto oldChild = new(childId, DateTime.UtcNow, DateTime.UtcNow, version, "Old Name", "laptops", null, []);
+        CategoryDto oldParent = new(parentId, DateTime.UtcNow, DateTime.UtcNow, Guid.NewGuid(), "Electronics", "electronics", null, [oldChild]);
+
+        _innerServiceMock.SetupSequence(x => x.GetAsync("testuser", parentId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApiResponse<CategoryDto>.Success(oldParent))
+            .ReturnsAsync(ApiResponse<CategoryDto>.Success(oldParent with { SubCategories = [] }));
+
+        _innerServiceMock.Setup(x => x.DeleteAsync("testuser", childId, version, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApiResponse<CategoryDto>.Success(oldChild));
+
+        await service.GetAsync("testuser", parentId, CancellationToken.None);
+
+        // Act
+        await service.DeleteAsync("testuser", childId, version, CancellationToken.None);
+        ApiResponse<CategoryDto> parent = await service.GetAsync("testuser", parentId, CancellationToken.None);
+
+        // Assert
+        Assert.Empty(parent.Data!.SubCategories);
+    }
 }

@@ -23,8 +23,13 @@ public class CachedCategoryService(
 
         try
         {
-            await hybridCache.SetAsync(string.Format(null, CategoryKeyFormat, categoryDto.Id), categoryDto, cancellationToken: token);
+            // Other cached categories can contain this one, so clear them all before caching the new value
             await hybridCache.RemoveByTagAsync(CacheKeys.AllCategoriesKey, cancellationToken: token);
+            await hybridCache.SetAsync(
+                string.Format(null, CategoryKeyFormat, categoryDto.Id),
+                categoryDto,
+                tags: [CacheKeys.AllCategoriesKey],
+                cancellationToken: token);
         }
         catch (Exception ex)
         {
@@ -102,6 +107,7 @@ public class CachedCategoryService(
 
                    return dbCategoryResponse.Data;
                },
+               tags: [CacheKeys.AllCategoriesKey],
                cancellationToken: token);
 
             return ApiResponse<CategoryDto>.Success(response);
@@ -124,8 +130,13 @@ public class CachedCategoryService(
 
         try
         {
-            await hybridCache.SetAsync(string.Format(null, CategoryKeyFormat, categoryDto.Id), categoryDto, cancellationToken: token);
+            // Other cached categories can contain this one, so clear them all before caching the new value
             await hybridCache.RemoveByTagAsync(CacheKeys.AllCategoriesKey, cancellationToken: token);
+            await hybridCache.SetAsync(
+                string.Format(null, CategoryKeyFormat, categoryDto.Id),
+                categoryDto,
+                tags: [CacheKeys.AllCategoriesKey],
+                cancellationToken: token);
         }
         catch (Exception ex)
         {

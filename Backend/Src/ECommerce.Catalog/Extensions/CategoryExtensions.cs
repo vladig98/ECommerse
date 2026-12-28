@@ -6,22 +6,25 @@ public static class CategoryExtensions
     {
         public CategoryDto? ToDto()
         {
-            if (category is null)
-            {
-                return null;
-            }
+            return category is null
+                ? null
+                : CreateDto(category, category.ParentCategory.ToAncestorDto(), category.ToDescendantDtos());
+        }
 
-            return new CategoryDto
-            (
-                Id: category.Id,
-                CreatedAt: category.CreatedAt,
-                UpdatedAt: category.UpdatedAt,
-                Version: category.Version,
-                Name: category.Name,
-                Slug: category.Slug,
-                ParentCategory: category.ParentCategory?.ToDto(),
-                SubCategories: category.SubCategories?.Select(x => x.ToDto()).Where(x => x is not null).OfType<CategoryDto>().ToList() ?? []
-            );
+        // Follows parents only. Including their children would bring in every other branch of the tree
+        private CategoryDto? ToAncestorDto()
+        {
+            return category is null
+                ? null
+                : CreateDto(category, category.ParentCategory.ToAncestorDto(), []);
+        }
+
+        // Follows children only. Including their parent would loop back to where we came from
+        private List<CategoryDto> ToDescendantDtos()
+        {
+            return category?.SubCategories is null
+                ? []
+                : [.. category.SubCategories.Select(x => CreateDto(x, null, x.ToDescendantDtos()))];
         }
 
         public void Update(UpdateCategoryDto updateCategoryDto)
@@ -33,7 +36,6 @@ public static class CategoryExtensions
 
             category.Name = updateCategoryDto.Name;
             category.ParentCategoryId = updateCategoryDto.ParentCategoryId;
-            category.ParentCategory = null;
             category.Slug = updateCategoryDto.Slug;
         }
 
@@ -53,5 +55,20 @@ public static class CategoryExtensions
 
             return categoryEventData;
         }
+    }
+
+    private static CategoryDto CreateDto(Category category, CategoryDto? parentCategory, List<CategoryDto> subCategories)
+    {
+        return new CategoryDto
+        (
+            Id: category.Id,
+            CreatedAt: category.CreatedAt,
+            UpdatedAt: category.UpdatedAt,
+            Version: category.Version,
+            Name: category.Name,
+            Slug: category.Slug,
+            ParentCategory: parentCategory,
+            SubCategories: subCategories
+        );
     }
 }

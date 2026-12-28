@@ -124,12 +124,18 @@ public class CategoryService(
                 return ApiResponse<CategoryDto>.NotFound("The requested category could not be found.");
             }
 
+            if (await categoryRepository.WouldCreateCycleAsync(id, dto.ParentCategoryId, token))
+            {
+                _logger.Warning("Update aborted: Category '{CategoryId}' cannot be moved under '{ParentCategoryId}' because that would create a cycle. User: '{Username}'.", id, dto.ParentCategoryId, username);
+                return ApiResponse<CategoryDto>.BadRequest("A category cannot be placed under itself or one of its own subcategories.");
+            }
+
             category.Update(dto);
-            await categoryRepository.UpdateAsync(category, version, token);
+            Category updatedCategory = await categoryRepository.UpdateAsync(category, version, token);
 
-            CategoryDto categoryDto = category.ToDto()!;
+            CategoryDto categoryDto = updatedCategory.ToDto()!;
 
-            _logger.Information("Successfully updated category '{CategoryName}' (ID: {CategoryId}). User: '{Username}'.", category.Name, id, username);
+            _logger.Information("Successfully updated category '{CategoryName}' (ID: {CategoryId}). User: '{Username}'.", updatedCategory.Name, id, username);
 
             return ApiResponse<CategoryDto>.Success(categoryDto);
         }

@@ -46,10 +46,10 @@ public static class CategoryApis
                 .WithTags("Categories")
                 .WithSummary("Update a category")
                 .WithDescription(
-                    "Replaces the name, slug and parent of a category. Leaving out `parentCategoryId` moves it to the top level. " +
+                    "Replaces the name, slug and parent of a category. Send `parentCategoryId` as `null` to move it to the top level. " +
                     "Send the current version in `If-Match`. The update is rejected if the category changed since you read it.")
                 .Returns<CategoryDto>(StatusCodes.Status200OK, "The updated category, with its new version.")
-                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidUpdate)
+                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidUpdate + " Also returned when the new parent is the category itself or one of its subcategories.")
                 .Returns<string>(StatusCodes.Status404NotFound, "No category has this ID.")
                 .Returns<string>(StatusCodes.Status412PreconditionFailed, ApiDocs.VersionMismatch)
                 .Returns<string>(StatusCodes.Status500InternalServerError, "The slug already exists, the parent category does not exist, a value is missing or too long, or an unexpected error occurred. The body contains a short message.")

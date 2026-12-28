@@ -264,7 +264,7 @@ public class ProductServiceTests
             .ReturnsAsync(existingProduct);
 
         _repositoryMock.Setup(x => x.UpdateAsync(existingProduct, version, It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync(existingProduct);
 
         // Act
         ApiResponse<ProductDto> response = await _service.UpdateAsync("testuser", id, version, dto, CancellationToken.None);

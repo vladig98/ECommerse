@@ -230,4 +230,32 @@ public class ProductsRepositoryTests : IDisposable
         Assert.Equal(5, result.Items.Count);
         Assert.Empty(_dbContext.ChangeTracker.Entries());
     }
+
+    [Fact]
+    public async Task UpdateAsyncReturnsNewCategoryAndAttributes()
+    {
+        // Arrange
+        Category oldCategory = new() { Name = "Phones", Slug = "phones" };
+        Category newCategory = new() { Name = "Laptops", Slug = "laptops" };
+        VariantAttributeModel attribute = new() { Name = "Color", Value = "Red" };
+        ProductVariant variant = new() { Sku = "sku-1", BasePrice = 10 };
+        Product product = new() { Title = "Title", Slug = "slug", CategoryId = oldCategory.Id, Variants = [variant] };
+
+        _dbContext.Categories.AddRange(oldCategory, newCategory);
+        _dbContext.VariantAttributes.Add(attribute);
+        _dbContext.Products.Add(product);
+        await _dbContext.SaveChangesAsync(CancellationToken.None);
+        _dbContext.ChangeTracker.Clear();
+
+        Product tracked = (await _productsRepository.GetAsync(product.Id, CancellationToken.None))!;
+        tracked.Update(new UpdateProductDto("Title", "slug", null, null, true, newCategory.Id, [],
+            [new UpdateProductVariantDto(variant.Id, "sku-1", 10, null, [], [attribute.Id])]));
+
+        // Act
+        Product updated = await _productsRepository.UpdateAsync(tracked, tracked.Version, CancellationToken.None);
+
+        // Assert
+        Assert.Equal("Laptops", updated.Category?.Name);
+        Assert.Equal("Red", updated.Variants.Single().VariantAttributes.Single().Attribute?.Value);
+    }
 }

@@ -8,7 +8,9 @@ public interface ICategoryRepository
 
     Task<Category> AddAsync(Category category, CancellationToken token);
 
-    Task UpdateAsync(Category category, Guid version, CancellationToken token);
+    Task<Category> UpdateAsync(Category category, Guid version, CancellationToken token);
 
     Task<Category?> DeleteAsync(Guid id, Guid version, CancellationToken token);
+
+    Task<bool> WouldCreateCycleAsync(Guid categoryId, Guid? newParentId, CancellationToken token);
 }

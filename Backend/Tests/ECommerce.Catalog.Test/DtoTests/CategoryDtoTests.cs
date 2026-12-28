@@ -227,4 +227,24 @@ public class CategoryDtoTests
     }
 
     #endregion
+
+    [Fact]
+    public void ToDtoLeavesSiblingsOutOfTheParent()
+    {
+        // Arrange
+        Category root = new() { Name = "Electronics", Slug = "electronics" };
+        Category laptops = new() { Name = "Laptops", Slug = "laptops", ParentCategory = root };
+        Category phones = new() { Name = "Phones", Slug = "phones", ParentCategory = root };
+        root.SubCategories = [laptops, phones];
+
+        // Act
+        CategoryDto? laptopsDto = laptops.ToDto();
+        CategoryDto? rootDto = root.ToDto();
+
+        // Assert
+        Assert.Equal("Electronics", laptopsDto?.ParentCategory?.Name);
+        Assert.Empty(laptopsDto!.ParentCategory!.SubCategories);
+        Assert.Equal(["Laptops", "Phones"], rootDto?.SubCategories.Select(x => x.Name));
+        Assert.All(rootDto!.SubCategories, x => Assert.Null(x.ParentCategory));
+    }
 }

@@ -70,7 +70,7 @@ public class ProductsRepository(
                 .FirstOrDefaultAsync(x => x.Id == id, cancellationToken: token);
     }
 
-    public async Task UpdateAsync(Product product, Guid version, CancellationToken token)
+    public async Task<Product> UpdateAsync(Product product, Guid version, CancellationToken token)
     {
         _logger.Debug("Executing UPDATE for Product '{ProductId}' in database.", product.Id);
 
@@ -78,5 +78,10 @@ public class ProductsRepository(
         dbContext.Entry(product).Property(p => p.Version).OriginalValue = version;
 
         await dbContext.SaveChangesAsync(token);
+
+        // Pulls related entities
+        Product? updatedProduct = await GetAsync(product.Id, token);
+
+        return updatedProduct!;
     }
 }
