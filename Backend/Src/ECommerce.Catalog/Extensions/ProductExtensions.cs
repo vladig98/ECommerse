@@ -15,6 +15,17 @@ public static class ProductExtensions
 
             UpdateProductMedia(product, updateProductDto);
             UpdateProductVariant(product, updateProductDto);
+
+            product.LinkVariantMedia();
+        }
+
+        // EF only fills in ProductVariantId for media added through a variant, so set ProductId here
+        public void LinkVariantMedia()
+        {
+            foreach (ProductMedia media in product.Variants.SelectMany(x => x.Media))
+            {
+                media.ProductId = product.Id;
+            }
         }
 
         public ProductDto ToDto()
@@ -31,7 +42,7 @@ public static class ProductExtensions
                 Brand: product.Brand,
                 IsActive: product.IsActive,
                 Category: product.Category?.ToDto(),
-                Media: product.Media?.Select(x => x.ToDto()).ToList() ?? [],
+                Media: product.Media?.Where(x => x.ProductVariantId is null).Select(x => x.ToDto()).ToList() ?? [],
                 Variants: product.Variants?.Select(x => x.ToDto()).ToList() ?? [],
                 LdSchema: product.ToSchemaDto()
             );
@@ -59,7 +70,7 @@ public static class ProductExtensions
                 Brand: product.Brand,
                 IsActive: product.IsActive,
                 Category: product.Category.ToEventData(),
-                Media: product.Media?.Select(x => x.ToEventData()).ToList() ?? [],
+                Media: product.Media?.Where(x => x.ProductVariantId is null).Select(x => x.ToEventData()).ToList() ?? [],
                 Variants: product.Variants?.Select(x => x.ToEventData()).ToList() ?? []
             );
         }
@@ -75,7 +86,7 @@ public static class ProductExtensions
                 Brand: product.Brand,
                 IsActive: product.IsActive,
                 Category: product.Category.ToEventData(),
-                Media: product.Media?.Select(x => x.ToEventData()).ToList() ?? [],
+                Media: product.Media?.Where(x => x.ProductVariantId is null).Select(x => x.ToEventData()).ToList() ?? [],
                 Variants: product.Variants?.Select(x => x.ToEventData()).ToList() ?? []
             );
         }
@@ -158,7 +169,9 @@ public static class ProductExtensions
         }
 
         List<ProductMedia> mediaToRemove = [];
-        foreach (ProductMedia media in product.Media)
+
+        // product.Media also contains the media of its variants, which are updated with the variant
+        foreach (ProductMedia media in product.Media.Where(x => x.ProductVariantId is null))
         {
             if (!mediaMap.TryGetValue(media.Id, out UpdateProductMediaDto? mediaDto))
             {

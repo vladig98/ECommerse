@@ -258,4 +258,75 @@ public class ProductsRepositoryTests : IDisposable
         Assert.Equal("Laptops", updated.Category?.Name);
         Assert.Equal("Red", updated.Variants.Single().VariantAttributes.Single().Attribute?.Value);
     }
+
+    [Fact]
+    public async Task AddAsyncSavesVariantMedia()
+    {
+        // Arrange
+        Product product = await CreateProductWithMediaAsync();
+
+        // Act
+        ProductDto dto = (await _productsRepository.AddAsync(product, CancellationToken.None)).ToDto();
+
+        // Assert
+        Assert.Equal("product-photo", Assert.Single(dto.Media).Url);
+        Assert.Equal("variant-photo", Assert.Single(dto.Variants.Single().Media).Url);
+
+        List<ProductMedia> stored = await _dbContext.ProductMedia.AsNoTracking().ToListAsync(CancellationToken.None);
+        Assert.Equal(2, stored.Count);
+        Assert.All(stored, x => Assert.Equal(product.Id, x.ProductId));
+    }
+
+    [Fact]
+    public async Task UpdateAsyncKeepsAndAddsVariantMedia()
+    {
+        // Arrange
+        Product product = await _productsRepository.AddAsync(await CreateProductWithMediaAsync(), CancellationToken.None);
+        ProductVariant variant = product.Variants.Single();
+        ProductMedia productPhoto = product.Media.Single(x => x.ProductVariantId is null);
+        ProductMedia variantPhoto = variant.Media.Single();
+        _dbContext.ChangeTracker.Clear();
+
+        UpdateProductMediaDto newPhoto = new(Guid.Empty, "new-photo", null, MediaType.Image, 2, false);
+        UpdateProductDto dto = new("Title", "slug", null, null, true, product.CategoryId,
+            [new UpdateProductMediaDto(productPhoto.Id, productPhoto.Url, null, MediaType.Image, 1, true)],
+            [
+                new UpdateProductVariantDto(variant.Id, "sku-1", 10, null, [new UpdateProductMediaDto(variantPhoto.Id, variantPhoto.Url, null, MediaType.Image, 1, true), newPhoto], []),
+                new UpdateProductVariantDto(Guid.Empty, "sku-2", 20, null, [newPhoto], [])
+            ]);
+
+        Product tracked = (await _productsRepository.GetAsync(product.Id, CancellationToken.None))!;
+        tracked.Update(dto);
+
+        // Act
+        await _productsRepository.UpdateAsync(tracked, tracked.Version, CancellationToken.None);
+
+        // Assert
+        _dbContext.ChangeTracker.Clear();
+        ProductDto updated = (await _productsRepository.GetAsync(product.Id, CancellationToken.None))!.ToDto();
+
+        Assert.Equal(productPhoto.Id, Assert.Single(updated.Media).Id);
+
+        ProductVariantDto existingVariant = updated.Variants.Single(x => x.Sku == "sku-1");
+        Assert.Equal(2, existingVariant.Media.Count);
+        Assert.Contains(existingVariant.Media, x => x.Id == variantPhoto.Id);
+        Assert.Single(updated.Variants.Single(x => x.Sku == "sku-2").Media);
+
+        List<ProductMedia> stored = await _dbContext.ProductMedia.AsNoTracking().ToListAsync(CancellationToken.None);
+        Assert.Equal(4, stored.Count);
+        Assert.All(stored, x => Assert.Equal(product.Id, x.ProductId));
+    }
+
+    private async Task<Product> CreateProductWithMediaAsync()
+    {
+        Category category = new() { Name = "Laptops", Slug = "laptops" };
+        _dbContext.Categories.Add(category);
+        await _dbContext.SaveChangesAsync(CancellationToken.None);
+
+        CreateProductDto dto = new("Title", "slug", null, null, true, category.Id,
+            [new CreateProductMediaDto("product-photo", null, MediaType.Image, 1, true)],
+            [new CreateProductVariantDto("sku-1", 10, null, [new CreateProductMediaDto("variant-photo", null, MediaType.Image, 1, true)], [])]);
+
+        return dto.ToModel();
+    }
 }

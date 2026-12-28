@@ -6,7 +6,7 @@ public static class CreateProductDtoExtensions
     {
         public Product ToModel()
         {
-            return new Product()
+            Product product = new()
             {
                 Brand = createProductDto.Brand,
                 CategoryId = createProductDto.CategoryId,
@@ -17,6 +17,10 @@ public static class CreateProductDtoExtensions
                 Media = [.. createProductDto.ProductMedia.Select(x => x.ToModel())],
                 Variants = [.. createProductDto.ProductVariants.Select(x => x.ToModel())]
             };
+
+            product.LinkVariantMedia();
+
+            return product;
         }
     }
 }
