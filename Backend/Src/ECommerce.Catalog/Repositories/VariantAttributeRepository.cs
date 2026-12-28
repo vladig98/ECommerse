@@ -13,10 +13,7 @@ public class VariantAttributeRepository(
         dbContext.VariantAttributes.Add(attribute);
         await dbContext.SaveChangesAsync(token);
 
-        // Pulls related entities
-        VariantAttributeModel? createdAttribute = await GetAsync(attribute.Id, token);
-
-        return createdAttribute!;
+        return attribute;
     }
 
     public async Task<VariantAttributeModel?> DeleteAsync(Guid id, Guid version, CancellationToken token)

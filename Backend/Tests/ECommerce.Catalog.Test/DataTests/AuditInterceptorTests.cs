@@ -54,11 +54,9 @@ public class AuditInterceptorTests : IDisposable
     public async Task SavingChangesAsyncSetsAuditPropertiesOnAddedEntity()
     {
         // Arrange
-        Guid expectedId = Guid.CreateVersion7();
         Guid expectedVersion = Guid.NewGuid();
         DateTime expectedTime = timeProvider.GetUtcNow().UtcDateTime;
 
-        guidGeneratorMock.Setup(x => x.NewV7()).Returns(expectedId);
         guidGeneratorMock.Setup(x => x.NewV4()).Returns(expectedVersion);
 
         Category newCategory = new()
@@ -70,13 +68,16 @@ public class AuditInterceptorTests : IDisposable
             Version = Guid.Empty
         };
 
+        Guid expectedId = newCategory.Id;
+
         _dbContext.Categories.Add(newCategory);
 
         // Act
         await _dbContext.SaveChangesAsync(CancellationToken.None);
 
         // Assert
-        Assert.Equal(expectedId, newCategory.Id);
+        Assert.NotEqual(Guid.Empty, expectedId);
+        Assert.Equal(expectedId, newCategory.Id); // Id MUST NOT be replaced on save
         Assert.Equal(expectedVersion, newCategory.Version);
         Assert.Equal(expectedTime, newCategory.CreatedAt);
         Assert.Equal(expectedTime, newCategory.UpdatedAt);

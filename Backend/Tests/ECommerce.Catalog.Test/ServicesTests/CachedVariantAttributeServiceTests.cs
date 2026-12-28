@@ -157,25 +157,23 @@ public class CachedVariantAttributeServiceTests
     }
 
     [Fact]
-    public async Task GetAllAsyncEvictsCacheWhenFactoryReturnsError()
+    public async Task GetAllAsyncTagsPagesSoWritesCanClearThem()
     {
         // Arrange
-        string expectedCacheKey = string.Format(null, PaginatedAttributesFormat, 1, 100);
-        ApiResponse<PagedResult<VariantAttributeDto>> errorResponse = ApiResponse<PagedResult<VariantAttributeDto>>.Failure("Database error");
+        PagedResult<VariantAttributeDto> pagedResult = new([], 0, 1, 100, 0);
 
         _innerServiceMock.Setup(x => x.GetAllAsync("testuser", 1, 100, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(errorResponse);
+            .ReturnsAsync(ApiResponse<PagedResult<VariantAttributeDto>>.Success(pagedResult));
 
         // Act
-        ApiResponse<PagedResult<VariantAttributeDto>> response = await _cachedService.GetAllAsync("testuser", 1, 100, CancellationToken.None);
+        await _cachedService.GetAllAsync("testuser", 1, 100, CancellationToken.None);
 
         // Assert
-        Assert.Equal(ErrorCodes.Generic, response.Code);
-        Assert.Contains(expectedCacheKey, _cacheFake.RemovedKeys); // Negative caching guard activated!
+        Assert.Contains(CacheKeys.AllAttributesKey, _cacheFake.TagsByKey[string.Format(null, PaginatedAttributesFormat, 1, 100)]);
     }
 
     [Fact]
-    public async Task GetAllAsyncLogsWarningWhenEvictionFails()
+    public async Task GetAllAsyncReturnsErrorAndDoesNotCacheIt()
     {
         // Arrange
         ApiResponse<PagedResult<VariantAttributeDto>> errorResponse = ApiResponse<PagedResult<VariantAttributeDto>>.Failure("Database error");
@@ -183,14 +181,13 @@ public class CachedVariantAttributeServiceTests
         _innerServiceMock.Setup(x => x.GetAllAsync("testuser", 1, 100, It.IsAny<CancellationToken>()))
             .ReturnsAsync(errorResponse);
 
-        _cacheFake.ThrowOnRemove = true; // Simulate Redis down
-
         // Act
         ApiResponse<PagedResult<VariantAttributeDto>> response = await _cachedService.GetAllAsync("testuser", 1, 100, CancellationToken.None);
 
         // Assert
         Assert.Equal(ErrorCodes.Generic, response.Code);
-        _loggerMock.Verify(x => x.Warning(It.IsAny<Exception>(), It.Is<string>(s => s.Contains("Failed to evict failed response from cache for key")), It.IsAny<string>()), Times.Once);
+        Assert.Empty(_cacheFake.SetKeys);
+        Assert.Empty(_cacheFake.RemovedKeys);
     }
 
     // --- GetAsync Tests ---
@@ -214,11 +211,10 @@ public class CachedVariantAttributeServiceTests
     }
 
     [Fact]
-    public async Task GetAsyncEvictsCacheWhenFactoryReturnsError()
+    public async Task GetAsyncReturnsErrorAndDoesNotCacheIt()
     {
         // Arrange
         Guid id = Guid.NewGuid();
-        string expectedCacheKey = string.Format(null, CategoryAttributeFormat, id);
 
         _innerServiceMock.Setup(x => x.GetAsync("testuser", id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(ApiResponse<VariantAttributeDto>.NotFound("Not found"));
@@ -228,7 +224,76 @@ public class CachedVariantAttributeServiceTests
 
         // Assert
         Assert.Equal(ErrorCodes.NotFound, response.Code);
-        Assert.Contains(expectedCacheKey, _cacheFake.RemovedKeys);
+        Assert.Empty(_cacheFake.SetKeys);
+        Assert.Empty(_cacheFake.RemovedKeys);
+    }
+
+    [Fact]
+    public async Task GetAsyncReturnsValueCachedByCreate()
+    {
+        // Arrange
+        Guid id = Guid.NewGuid();
+        CreateVariantAttributeDto dto = new("Color", "Red");
+        VariantAttributeDto cachedDto = new(id, DateTime.UtcNow, DateTime.UtcNow, Guid.NewGuid(), "Color", "Red");
+
+        _innerServiceMock.Setup(x => x.CreateAsync("testuser", dto, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApiResponse<VariantAttributeDto>.Success(cachedDto));
+
+        await _cachedService.CreateAsync("testuser", dto, CancellationToken.None);
+
+        // Act
+        ApiResponse<VariantAttributeDto> response = await _cachedService.GetAsync("testuser", id, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(cachedDto, response.Data);
+        _innerServiceMock.Verify(x => x.GetAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetAsyncReturnsValueCachedByUpdate()
+    {
+        // Arrange
+        Guid id = Guid.NewGuid();
+        Guid version = Guid.NewGuid();
+        UpdateVariantAttributeDto dto = new("Color", "New Blue");
+        VariantAttributeDto cachedDto = new(id, DateTime.UtcNow, DateTime.UtcNow, Guid.NewGuid(), "Color", "Red");
+
+        _innerServiceMock.Setup(x => x.UpdateAsync("testuser", id, version, dto, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApiResponse<VariantAttributeDto>.Success(cachedDto));
+
+        await _cachedService.UpdateAsync("testuser", id, version, dto, CancellationToken.None);
+
+        // Act
+        ApiResponse<VariantAttributeDto> response = await _cachedService.GetAsync("testuser", id, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(cachedDto, response.Data);
+        _innerServiceMock.Verify(x => x.GetAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetAsyncReturnsSameErrorToConcurrentCallers()
+    {
+        // Arrange: the real HybridCache, because only it runs one factory for all waiting callers
+        await using ServiceProvider provider = new ServiceCollection().AddHybridCache().Services.BuildServiceProvider();
+        CachedVariantAttributeService service = new(_innerServiceMock.Object, provider.GetRequiredService<HybridCache>(), _loggerMock.Object);
+
+        Guid id = Guid.NewGuid();
+        TaskCompletionSource<ApiResponse<VariantAttributeDto>> lookup = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        _innerServiceMock.Setup(x => x.GetAsync("testuser", id, It.IsAny<CancellationToken>()))
+            .Returns(lookup.Task);
+
+        // Act
+        Task<ApiResponse<VariantAttributeDto>> first = service.GetAsync("testuser", id, CancellationToken.None);
+        Task<ApiResponse<VariantAttributeDto>> second = service.GetAsync("testuser", id, CancellationToken.None);
+        lookup.SetResult(ApiResponse<VariantAttributeDto>.NotFound("Not found"));
+
+        ApiResponse<VariantAttributeDto>[] responses = await Task.WhenAll(first, second);
+
+        // Assert
+        Assert.All(responses, response => Assert.Equal(ErrorCodes.NotFound, response.Code));
+        _innerServiceMock.Verify(x => x.GetAsync("testuser", id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     // --- UpdateAsync Tests ---

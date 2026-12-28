@@ -5,6 +5,9 @@ internal class TestHybridCache : HybridCache
     public List<string> RemovedKeys { get; } = [];
     public List<string> RemovedTags { get; } = [];
     public List<string> SetKeys { get; } = [];
+    public Dictionary<string, string[]> TagsByKey { get; } = [];
+
+    private readonly Dictionary<string, object?> _entries = [];
 
     public bool ThrowOnRemove { get; set; }
     public bool ThrowOnSet { get; set; }
@@ -18,7 +21,12 @@ internal class TestHybridCache : HybridCache
         IEnumerable<string>? tags = null,
         CancellationToken cancellationToken = default)
     {
-        return factory(state, cancellationToken);
+        TagsByKey[key] = tags?.ToArray() ?? [];
+
+        // The cast fails when a key is written as one type and read as another
+        return _entries.TryGetValue(key, out object? cached)
+            ? ValueTask.FromResult((T)cached!)
+            : factory(state, cancellationToken);
     }
 
     public override ValueTask RemoveAsync(string key, CancellationToken cancellationToken = default)
@@ -29,6 +37,7 @@ internal class TestHybridCache : HybridCache
         }
 
         RemovedKeys.Add(key);
+        _entries.Remove(key);
         return ValueTask.CompletedTask;
     }
 
@@ -51,6 +60,7 @@ internal class TestHybridCache : HybridCache
         }
 
         SetKeys.Add(key);
+        _entries[key] = value;
         return ValueTask.CompletedTask;
     }
 }

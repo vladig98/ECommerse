@@ -1,6 +1,8 @@
 ﻿namespace ECommerce.Catalog.Services;
 
-public class VariantAttributeService(IVariantAttributeRepository variantAttributeRepository, ILogger logger) : IVariantAttributeService
+public class VariantAttributeService(
+    IVariantAttributeRepository variantAttributeRepository, 
+    ILogger logger) : IVariantAttributeService
 {
     private readonly ILogger _logger = logger.ForContext<VariantAttributeService>();
 

@@ -18,6 +18,7 @@ global using ECommerce.Catalog.Dtos.VariantAttributes;
 global using ECommerce.Catalog.Enums;
 global using ECommerce.Catalog.Events;
 global using ECommerce.Catalog.Events.Generated;
+global using ECommerce.Catalog.Exceptions;
 global using ECommerce.Catalog.Extensions;
 global using ECommerce.Catalog.Helpers;
 global using ECommerce.Catalog.Models;

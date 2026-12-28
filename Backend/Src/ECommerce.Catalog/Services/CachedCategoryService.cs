@@ -1,6 +1,9 @@
 ﻿namespace ECommerce.Catalog.Services;
 
-public class CachedCategoryService([FromKeyedServices(KeyedServices.CategoryService)] ICategoryService categoryService, HybridCache hybridCache, ILogger logger) : ICategoryService
+public class CachedCategoryService(
+    [FromKeyedServices(KeyedServices.CategoryService)] ICategoryService categoryService, 
+    HybridCache hybridCache, 
+    ILogger logger) : ICategoryService
 {
     private static readonly CompositeFormat CategoryKeyFormat = CompositeFormat.Parse(CacheKeys.CategoryKey);
 
@@ -58,50 +61,55 @@ public class CachedCategoryService([FromKeyedServices(KeyedServices.CategoryServ
     {
         string cacheKey = string.Format(null, PaginatedCategoriesFormat, pageNumber, itemsPerPage);
 
-        ApiResponse<PagedResult<CategoryDto>> response = await hybridCache.GetOrCreateAsync(
-            key: cacheKey,
-            factory: async (ct) => await categoryService.GetAllAsync(username, pageNumber, itemsPerPage, ct),
-            options: null,
-            tags: [CacheKeys.AllCategoriesKey],
-            cancellationToken: token);
-
-        if (!string.IsNullOrWhiteSpace(response.Error))
+        try
         {
-            try
-            {
-                await hybridCache.RemoveAsync(cacheKey, token);
-            }
-            catch (Exception ex)
-            {
-                _logger.Warning(ex, "Failed to evict failed response from cache for key: {CacheKey}", cacheKey);
-            }
-        }
+            PagedResult<CategoryDto> response = await hybridCache.GetOrCreateAsync(
+               key: cacheKey,
+               factory: async (ct) => {
+                   ApiResponse<PagedResult<CategoryDto>> dbCategoryResponse = await categoryService.GetAllAsync(username, pageNumber, itemsPerPage, ct);
+                   if (dbCategoryResponse is not { Data: not null })
+                   {
+                       throw new CacheFactoryException<PagedResult<CategoryDto>>(dbCategoryResponse);
+                   }
 
-        return response;
+                   return dbCategoryResponse.Data;
+               },
+               tags: [CacheKeys.AllCategoriesKey],
+               cancellationToken: token);
+
+            return ApiResponse<PagedResult<CategoryDto>>.Success(response);
+        }
+        catch (CacheFactoryException<PagedResult<CategoryDto>> cfe)
+        {
+            return cfe.ApiResponse;
+        }
     }
 
     public async Task<ApiResponse<CategoryDto>> GetAsync(string username, Guid id, CancellationToken token)
     {
         string cacheKey = string.Format(null, CategoryKeyFormat, id);
 
-        ApiResponse<CategoryDto> response = await hybridCache.GetOrCreateAsync(
-            key: cacheKey,
-            factory: async (ct) => await categoryService.GetAsync(username, id, ct),
-            cancellationToken: token);
-
-        if (!string.IsNullOrWhiteSpace(response.Error))
+        try
         {
-            try
-            {
-                await hybridCache.RemoveAsync(cacheKey, token);
-            }
-            catch (Exception ex)
-            {
-                _logger.Warning(ex, "Failed to evict failed response from cache for Category '{CategoryId}'", id);
-            }
-        }
+            CategoryDto response = await hybridCache.GetOrCreateAsync(
+               key: cacheKey,
+               factory: async (ct) => {
+                   ApiResponse<CategoryDto> dbCategoryResponse = await categoryService.GetAsync(username, id, ct);
+                   if (dbCategoryResponse is not { Data: not null })
+                   {
+                       throw new CacheFactoryException<CategoryDto>(dbCategoryResponse);
+                   }
 
-        return response;
+                   return dbCategoryResponse.Data;
+               },
+               cancellationToken: token);
+
+            return ApiResponse<CategoryDto>.Success(response);
+        }
+        catch (CacheFactoryException<CategoryDto> cfe)
+        {
+            return cfe.ApiResponse;
+        }
     }
 
     public async Task<ApiResponse<CategoryDto>> UpdateAsync(string username, Guid id, Guid version, UpdateCategoryDto dto, CancellationToken token)

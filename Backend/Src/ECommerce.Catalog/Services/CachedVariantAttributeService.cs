@@ -1,6 +1,9 @@
 ﻿namespace ECommerce.Catalog.Services;
 
-public class CachedVariantAttributeService([FromKeyedServices(KeyedServices.AttributeService)] IVariantAttributeService variantService, HybridCache hybridCache, ILogger logger) : IVariantAttributeService
+public class CachedVariantAttributeService(
+    [FromKeyedServices(KeyedServices.AttributeService)] IVariantAttributeService variantService, 
+    HybridCache hybridCache, 
+    ILogger logger) : IVariantAttributeService
 {
     private static readonly CompositeFormat CategoryAttributeFormat = CompositeFormat.Parse(CacheKeys.AttributeKey);
 
@@ -20,7 +23,8 @@ public class CachedVariantAttributeService([FromKeyedServices(KeyedServices.Attr
 
         try
         {
-            await hybridCache.SetAsync(string.Format(null, CategoryAttributeFormat, attributeDto.Id), attributeDto, cancellationToken: token);
+            string cacheKey = string.Format(provider: null, CategoryAttributeFormat, attributeDto.Id);
+            await hybridCache.SetAsync(cacheKey, attributeDto, cancellationToken: token);
             await hybridCache.RemoveByTagAsync(CacheKeys.AllAttributesKey, cancellationToken: token);
         }
         catch (Exception ex)
@@ -43,7 +47,8 @@ public class CachedVariantAttributeService([FromKeyedServices(KeyedServices.Attr
 
         try
         {
-            await hybridCache.RemoveAsync(string.Format(null, CategoryAttributeFormat, attributeDto.Id), cancellationToken: token);
+            string cacheKey = string.Format(provider: null, CategoryAttributeFormat, attributeDto.Id);
+            await hybridCache.RemoveAsync(cacheKey, cancellationToken: token);
             await hybridCache.RemoveByTagAsync(CacheKeys.AllAttributesKey, cancellationToken: token);
         }
         catch (Exception ex)
@@ -56,52 +61,57 @@ public class CachedVariantAttributeService([FromKeyedServices(KeyedServices.Attr
 
     public async Task<ApiResponse<PagedResult<VariantAttributeDto>>> GetAllAsync(string username, int pageNumber = 1, int itemsPerPage = 100, CancellationToken token = default)
     {
-        string cacheKey = string.Format(null, PaginatedAttributesFormat, pageNumber, itemsPerPage);
+        string cacheKey = string.Format(provider: null, PaginatedAttributesFormat, pageNumber, itemsPerPage);
 
-        ApiResponse<PagedResult<VariantAttributeDto>> response = await hybridCache.GetOrCreateAsync(
-            key: cacheKey,
-            factory: async (ct) => await variantService.GetAllAsync(username, pageNumber, itemsPerPage, ct),
-            options: null,
-            tags: [CacheKeys.AllAttributesKey],
-            cancellationToken: token);
-
-        if (!string.IsNullOrWhiteSpace(response.Error))
+        try
         {
-            try
-            {
-                await hybridCache.RemoveAsync(cacheKey, token);
-            }
-            catch (Exception ex)
-            {
-                _logger.Warning(ex, "Failed to evict failed response from cache for key: {CacheKey}", cacheKey);
-            }
-        }
+            PagedResult<VariantAttributeDto> response = await hybridCache.GetOrCreateAsync(
+               key: cacheKey,
+               factory: async (ct) => {
+                   ApiResponse<PagedResult<VariantAttributeDto>> dbVariantResponse = await variantService.GetAllAsync(username, pageNumber, itemsPerPage, ct);
+                   if (dbVariantResponse is not { Data: not null })
+                   {
+                       throw new CacheFactoryException<PagedResult<VariantAttributeDto>>(dbVariantResponse);
+                   }
 
-        return response;
+                   return dbVariantResponse.Data;
+               },
+               tags: [CacheKeys.AllAttributesKey],
+               cancellationToken: token);
+
+            return ApiResponse<PagedResult<VariantAttributeDto>>.Success(response);
+        }
+        catch (CacheFactoryException<PagedResult<VariantAttributeDto>> cfe)
+        {
+            return cfe.ApiResponse;
+        }
     }
 
     public async Task<ApiResponse<VariantAttributeDto>> GetAsync(string username, Guid id, CancellationToken token)
     {
-        string cacheKey = string.Format(null, CategoryAttributeFormat, id);
+        string cacheKey = string.Format(provider: null, CategoryAttributeFormat, id);
 
-        ApiResponse<VariantAttributeDto> response = await hybridCache.GetOrCreateAsync(
-            key: cacheKey,
-            factory: async (ct) => await variantService.GetAsync(username, id, ct),
-            cancellationToken: token);
-
-        if (!string.IsNullOrWhiteSpace(response.Error))
+        try
         {
-            try
-            {
-                await hybridCache.RemoveAsync(cacheKey, token);
-            }
-            catch (Exception ex)
-            {
-                _logger.Warning(ex, "Failed to evict failed response from cache for Attribute '{AttributeId}'", id);
-            }
-        }
+            VariantAttributeDto response = await hybridCache.GetOrCreateAsync(
+               key: cacheKey,
+               factory: async (ct) => {
+                   ApiResponse<VariantAttributeDto> dbVariantResponse = await variantService.GetAsync(username, id, ct);
+                   if (dbVariantResponse is not { Data: not null })
+                   {
+                       throw new CacheFactoryException<VariantAttributeDto>(dbVariantResponse);
+                   }
 
-        return response;
+                   return dbVariantResponse.Data;
+               },
+               cancellationToken: token);
+
+            return ApiResponse<VariantAttributeDto>.Success(response);
+        }
+        catch (CacheFactoryException<VariantAttributeDto> cfe)
+        {
+            return cfe.ApiResponse;
+        }
     }
 
     public async Task<ApiResponse<VariantAttributeDto>> UpdateAsync(string username, Guid id, Guid version, UpdateVariantAttributeDto dto, CancellationToken token)
@@ -116,7 +126,8 @@ public class CachedVariantAttributeService([FromKeyedServices(KeyedServices.Attr
 
         try
         {
-            await hybridCache.SetAsync(string.Format(null, CategoryAttributeFormat, attributeDto.Id), attributeDto, cancellationToken: token);
+            string cacheKey = string.Format(provider: null, CategoryAttributeFormat, attributeDto.Id);
+            await hybridCache.SetAsync(cacheKey, attributeDto, cancellationToken: token);
             await hybridCache.RemoveByTagAsync(CacheKeys.AllAttributesKey, cancellationToken: token);
         }
         catch (Exception ex)

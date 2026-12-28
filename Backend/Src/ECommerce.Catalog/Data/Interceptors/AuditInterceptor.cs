@@ -18,12 +18,10 @@ public class AuditInterceptor(
         foreach (EntityEntry<BaseModel> entry in context.ChangeTracker.Entries<BaseModel>())
         {
             DateTime updatedAt = timeProvider.GetUtcNow().UtcDateTime;
-            Guid id = guidGenerator.NewV7();
             Guid version = guidGenerator.NewV4();
 
             if (entry.State == EntityState.Added)
             {
-                entry.Entity.Id = id;
                 entry.Entity.CreatedAt = updatedAt;
                 entry.Entity.UpdatedAt = updatedAt;
                 entry.Entity.Version = version;

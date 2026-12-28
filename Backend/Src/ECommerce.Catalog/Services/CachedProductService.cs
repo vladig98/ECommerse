@@ -1,6 +1,9 @@
 ﻿namespace ECommerce.Catalog.Services;
 
-public class CachedProductService([FromKeyedServices(KeyedServices.ProductService)] IProductService productService, HybridCache hybridCache, ILogger logger) : IProductService
+public class CachedProductService(
+    [FromKeyedServices(KeyedServices.ProductService)] IProductService productService, 
+    HybridCache hybridCache, 
+    ILogger logger) : IProductService
 {
     private static readonly CompositeFormat ProductKeyFormat = CompositeFormat.Parse(CacheKeys.ProductKey);
 
@@ -58,50 +61,55 @@ public class CachedProductService([FromKeyedServices(KeyedServices.ProductServic
     {
         string cacheKey = string.Format(null, PaginatedProductsFormat, pageNumber, itemsPerPage);
 
-        ApiResponse<PagedResult<ProductDto>> response = await hybridCache.GetOrCreateAsync(
-            key: cacheKey,
-            factory: async (ct) => await productService.GetAllAsync(username, pageNumber, itemsPerPage, ct),
-            options: null,
-            tags: [CacheKeys.AllProductsKey],
-            cancellationToken: token);
-
-        if (!string.IsNullOrWhiteSpace(response.Error))
+        try
         {
-            try
-            {
-                await hybridCache.RemoveAsync(cacheKey, token);
-            }
-            catch (Exception ex)
-            {
-                _logger.Warning(ex, "Failed to evict failed response from cache for key: {CacheKey}", cacheKey);
-            }
-        }
+            PagedResult<ProductDto> response = await hybridCache.GetOrCreateAsync(
+               key: cacheKey,
+               factory: async (ct) => {
+                   ApiResponse<PagedResult<ProductDto>> dbProductResponse = await productService.GetAllAsync(username, pageNumber, itemsPerPage, ct);
+                   if (dbProductResponse is not { Data: not null })
+                   {
+                       throw new CacheFactoryException<PagedResult<ProductDto>>(dbProductResponse);
+                   }
 
-        return response;
+                   return dbProductResponse.Data;
+               },
+               tags: [CacheKeys.AllProductsKey],
+               cancellationToken: token);
+
+            return ApiResponse<PagedResult<ProductDto>>.Success(response);
+        }
+        catch (CacheFactoryException<PagedResult<ProductDto>> cfe)
+        {
+            return cfe.ApiResponse;
+        }
     }
 
     public async Task<ApiResponse<ProductDto>> GetAsync(string username, Guid id, CancellationToken token)
     {
         string cacheKey = string.Format(null, ProductKeyFormat, id);
 
-        ApiResponse<ProductDto> response = await hybridCache.GetOrCreateAsync(
-            key: cacheKey,
-            factory: async (ct) => await productService.GetAsync(username, id, ct),
-            cancellationToken: token);
-
-        if (!string.IsNullOrWhiteSpace(response.Error))
+        try
         {
-            try
-            {
-                await hybridCache.RemoveAsync(cacheKey, token);
-            }
-            catch (Exception ex)
-            {
-                _logger.Warning(ex, "Failed to evict failed response from cache for Product '{ProductId}'", id);
-            }
-        }
+            ProductDto response = await hybridCache.GetOrCreateAsync(
+               key: cacheKey,
+               factory: async (ct) => {
+                   ApiResponse<ProductDto> dbProductResponse = await productService.GetAsync(username, id, ct);
+                   if (dbProductResponse is not { Data: not null })
+                   {
+                       throw new CacheFactoryException<ProductDto>(dbProductResponse);
+                   }
 
-        return response;
+                   return dbProductResponse.Data;
+               },
+               cancellationToken: token);
+
+            return ApiResponse<ProductDto>.Success(response);
+        }
+        catch (CacheFactoryException<ProductDto> cfe)
+        {
+            return cfe.ApiResponse;
+        }
     }
 
     public async Task<ApiResponse<ProductDto>> UpdateAsync(string username, Guid id, Guid version, UpdateProductDto dto, CancellationToken token)

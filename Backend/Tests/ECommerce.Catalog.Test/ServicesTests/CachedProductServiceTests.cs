@@ -158,25 +158,23 @@ public class CachedProductServiceTests
     }
 
     [Fact]
-    public async Task GetAllAsyncEvictsCacheWhenFactoryReturnsError()
+    public async Task GetAllAsyncTagsPagesSoWritesCanClearThem()
     {
         // Arrange
-        string expectedCacheKey = string.Format(null, PaginatedProductsFormat, 1, 100);
-        ApiResponse<PagedResult<ProductDto>> errorResponse = ApiResponse<PagedResult<ProductDto>>.Failure("Database error");
+        PagedResult<ProductDto> pagedResult = new([], 0, 1, 100, 0);
 
         _innerServiceMock.Setup(x => x.GetAllAsync("testuser", 1, 100, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(errorResponse);
+            .ReturnsAsync(ApiResponse<PagedResult<ProductDto>>.Success(pagedResult));
 
         // Act
-        ApiResponse<PagedResult<ProductDto>> response = await _cachedService.GetAllAsync("testuser", 1, 100, CancellationToken.None);
+        await _cachedService.GetAllAsync("testuser", 1, 100, CancellationToken.None);
 
         // Assert
-        Assert.Equal(ErrorCodes.Generic, response.Code);
-        Assert.Contains(expectedCacheKey, _cacheFake.RemovedKeys);
+        Assert.Contains(CacheKeys.AllProductsKey, _cacheFake.TagsByKey[string.Format(null, PaginatedProductsFormat, 1, 100)]);
     }
 
     [Fact]
-    public async Task GetAllAsyncLogsWarningWhenEvictionFails()
+    public async Task GetAllAsyncReturnsErrorAndDoesNotCacheIt()
     {
         // Arrange
         ApiResponse<PagedResult<ProductDto>> errorResponse = ApiResponse<PagedResult<ProductDto>>.Failure("Database error");
@@ -184,14 +182,13 @@ public class CachedProductServiceTests
         _innerServiceMock.Setup(x => x.GetAllAsync("testuser", 1, 100, It.IsAny<CancellationToken>()))
             .ReturnsAsync(errorResponse);
 
-        _cacheFake.ThrowOnRemove = true;
-
         // Act
         ApiResponse<PagedResult<ProductDto>> response = await _cachedService.GetAllAsync("testuser", 1, 100, CancellationToken.None);
 
         // Assert
         Assert.Equal(ErrorCodes.Generic, response.Code);
-        _loggerMock.Verify(x => x.Warning(It.IsAny<Exception>(), It.Is<string>(s => s.Contains("Failed to evict failed response from cache for key")), It.IsAny<string>()), Times.Once);
+        Assert.Empty(_cacheFake.SetKeys);
+        Assert.Empty(_cacheFake.RemovedKeys);
     }
 
     // --- GetAsync Tests ---
@@ -215,11 +212,10 @@ public class CachedProductServiceTests
     }
 
     [Fact]
-    public async Task GetAsyncEvictsCacheWhenFactoryReturnsError()
+    public async Task GetAsyncReturnsErrorAndDoesNotCacheIt()
     {
         // Arrange
         Guid id = Guid.NewGuid();
-        string expectedCacheKey = string.Format(null, ProductKeyFormat, id);
 
         _innerServiceMock.Setup(x => x.GetAsync("testuser", id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(ApiResponse<ProductDto>.NotFound("Not found"));
@@ -229,7 +225,51 @@ public class CachedProductServiceTests
 
         // Assert
         Assert.Equal(ErrorCodes.NotFound, response.Code);
-        Assert.Contains(expectedCacheKey, _cacheFake.RemovedKeys);
+        Assert.Empty(_cacheFake.SetKeys);
+        Assert.Empty(_cacheFake.RemovedKeys);
+    }
+
+    [Fact]
+    public async Task GetAsyncReturnsValueCachedByCreate()
+    {
+        // Arrange
+        Guid id = Guid.NewGuid();
+        CreateProductDto dto = new("Laptop", "laptop", "Fast", "Brand", true, Guid.NewGuid(), [], []);
+        ProductDto cachedDto = new(id, DateTime.UtcNow, DateTime.UtcNow, Guid.NewGuid(), "Laptop", "laptop", "Fast", "Brand", true, null, [], [], null!);
+
+        _innerServiceMock.Setup(x => x.CreateAsync("testuser", dto, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApiResponse<ProductDto>.Success(cachedDto));
+
+        await _cachedService.CreateAsync("testuser", dto, CancellationToken.None);
+
+        // Act
+        ApiResponse<ProductDto> response = await _cachedService.GetAsync("testuser", id, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(cachedDto, response.Data);
+        _innerServiceMock.Verify(x => x.GetAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetAsyncReturnsValueCachedByUpdate()
+    {
+        // Arrange
+        Guid id = Guid.NewGuid();
+        Guid version = Guid.NewGuid();
+        UpdateProductDto dto = new("Laptop", "laptop", null, null, true, Guid.NewGuid(), [], []);
+        ProductDto cachedDto = new(id, DateTime.UtcNow, DateTime.UtcNow, Guid.NewGuid(), "Laptop", "laptop", "Fast", "Brand", true, null, [], [], null!);
+
+        _innerServiceMock.Setup(x => x.UpdateAsync("testuser", id, version, dto, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApiResponse<ProductDto>.Success(cachedDto));
+
+        await _cachedService.UpdateAsync("testuser", id, version, dto, CancellationToken.None);
+
+        // Act
+        ApiResponse<ProductDto> response = await _cachedService.GetAsync("testuser", id, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(cachedDto, response.Data);
+        _innerServiceMock.Verify(x => x.GetAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // --- UpdateAsync Tests ---
