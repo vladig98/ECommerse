@@ -1,12 +1,16 @@
 ﻿namespace ECommerce.Catalog.Settings;
 
-public class KafkaSettings()
+public class KafkaSettings
 {
-    public string Server { get; init; } = string.Empty;
+    [Required]
+    public required string Server { get; init; }
 
-    public string Username { get; init; } = string.Empty;
+    [Required]
+    public required string Username { get; init; }
 
-    public string Password { get; init; } = string.Empty;
+    [Required]
+    public required string Password { get; init; }
 
-    public string SchemaRegistryUrl { get; init; } = string.Empty;
+    [Required]
+    public required string SchemaRegistryUrl { get; init; }
 }

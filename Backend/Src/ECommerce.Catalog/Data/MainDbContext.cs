@@ -2,21 +2,21 @@
 
 public class MainDbContext(DbContextOptions<MainDbContext> options) : DbContext(options)
 {
-    public DbSet<Product> Products { get; set; }
+    public DbSet<Product> Products => Set<Product>();
 
-    public DbSet<ProductVariant> ProductVariants { get; set; }
+    public DbSet<ProductVariant> ProductVariants => Set<ProductVariant>();
 
-    public DbSet<Category> Categories { get; set; }
+    public DbSet<Category> Categories => Set<Category>();
 
-    public DbSet<VariantAttributeModel> VariantAttributes { get; set; }
+    public DbSet<VariantAttributeModel> VariantAttributes => Set<VariantAttributeModel>();
 
-    public DbSet<ProductMedia> ProductMedia { get; set; }
+    public DbSet<ProductMedia> ProductMedia => Set<ProductMedia>();
 
-    public DbSet<EventMessage> EventMessages { get; set; }
+    public DbSet<EventMessage> EventMessages => Set<EventMessage>();
 
-    public DbSet<ProcessedEvent> ProcessedEvents { get; set; }
+    public DbSet<ProcessedEvent> ProcessedEvents => Set<ProcessedEvent>();
 
-    public DbSet<DeadLetterMessage> DeadLetterMessages { get; set; }
+    public DbSet<DeadLetterMessage> DeadLetterMessages => Set<DeadLetterMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

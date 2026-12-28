@@ -44,8 +44,10 @@ public static class WebBuilderExtensions
 
         public WebApplicationBuilder AddKafkaAvroSchema()
         {
-            KafkaSettings kafkaSettings = new();
-            builder.Configuration.GetSection("KafkaSettings").Bind(kafkaSettings);
+            KafkaSettings kafkaSettings = builder.Configuration
+                .GetSection("KafkaSettings")
+                .Get<KafkaSettings>()
+                ?? throw new InvalidOperationException("The KafkaSettings section is missing.");
 
             string bootstrapServers = string.IsNullOrWhiteSpace(kafkaSettings.Server) ? "localhost:9092" : kafkaSettings.Server;
             string schemaRegistryUrl = string.IsNullOrWhiteSpace(kafkaSettings.SchemaRegistryUrl) ? "http://localhost:8081" : kafkaSettings.SchemaRegistryUrl;
@@ -187,6 +189,16 @@ public static class WebBuilderExtensions
             // System Helpers
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton<IGuidGenerator, GuidGenerator>();
+
+            // Validation
+            builder.Services.AddValidation();
+
+            // Reject requests with missing fields instead of silently using default values
+            builder.Services.ConfigureHttpJsonOptions(options =>
+            {
+                options.SerializerOptions.RespectRequiredConstructorParameters = true;
+                options.SerializerOptions.RespectNullableAnnotations = true;
+            });
 
             return builder;
         }

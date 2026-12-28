@@ -19,7 +19,7 @@ public static class CreateProductVariantDtoExtensions
 
     private static ProductVariantAttributeModel CreateModel(Guid id)
     {
-        return new()
+        return new ProductVariantAttributeModel()
         {
             AttributeId = id
         };

@@ -1,6 +1,8 @@
 ﻿namespace ECommerce.Catalog.Repositories;
 
-public class CategoryRepository(MainDbContext dbContext, ILogger logger) : ICategoryRepository
+public class CategoryRepository(
+    MainDbContext dbContext, 
+    ILogger logger) : ICategoryRepository
 {
     private readonly ILogger _logger = logger.ForContext<CategoryRepository>();
 
@@ -64,6 +66,7 @@ public class CategoryRepository(MainDbContext dbContext, ILogger logger) : ICate
 
         return await dbContext.Categories
                 .GetAllRelatedEntities()
+                .AsSplitQuery()
                 .FirstOrDefaultAsync(x => x.Id == id, cancellationToken: token);
     }
 

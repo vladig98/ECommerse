@@ -1,6 +1,8 @@
 ﻿namespace ECommerce.Catalog.Repositories;
 
-public class ProductsRepository(MainDbContext dbContext, ILogger logger) : IProductsRepository
+public class ProductsRepository(
+    MainDbContext dbContext, 
+    ILogger logger) : IProductsRepository
 {
     private readonly ILogger _logger = logger.ForContext<ProductsRepository>();
 
@@ -64,6 +66,7 @@ public class ProductsRepository(MainDbContext dbContext, ILogger logger) : IProd
 
         return await dbContext.Products
                 .GetAllRelatedEntities()
+                .AsSplitQuery()
                 .FirstOrDefaultAsync(x => x.Id == id, cancellationToken: token);
     }
 

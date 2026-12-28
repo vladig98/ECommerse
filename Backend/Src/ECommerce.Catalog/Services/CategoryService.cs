@@ -1,6 +1,8 @@
 ﻿namespace ECommerce.Catalog.Services;
 
-public class CategoryService(ICategoryRepository categoryRepository, ILogger logger) : ICategoryService
+public class CategoryService(
+    ICategoryRepository categoryRepository, 
+    ILogger logger) : ICategoryService
 {
     private readonly ILogger _logger = logger.ForContext<CategoryService>();
 
