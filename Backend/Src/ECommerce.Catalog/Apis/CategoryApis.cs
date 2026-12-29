@@ -12,8 +12,8 @@ public static class CategoryApis
                 .WithSummary("List categories")
                 .WithDescription(
                     "Returns categories one page at a time, newest first. Each category includes its parent and its direct subcategories.")
-                .Returns<PagedResult<CategoryDto>>(StatusCodes.Status200OK, "The requested page of categories. The list is empty when the page is past the end.")
-                .Returns(StatusCodes.Status400BadRequest, "`pageNumber` or `pageSize` is less than 1 or is not a whole number.")
+                .Returns<PagedResult<CategoryDto>>(StatusCodes.Status200OK, "The requested page of categories. The first page is empty when there are no categories.")
+                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidPage)
                 .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)
                 .AllowAnonymous();
 
@@ -75,12 +75,11 @@ public static class CategoryApis
     private static async Task<IResult> GetCategoriesAsync(
             [FromKeyedServices(KeyedServices.CachedCategoryService)] ICategoryService categoriesService,
             HttpContext context,
-            CancellationToken token,
-            [FromQuery, Description(ApiDocs.PageNumber)] int pageNumber = 1,
-            [FromQuery, Description(ApiDocs.PageSize)] int pageSize = 100)
+            [AsParameters] PageQuery<Category> page,
+            CancellationToken token)
     {
         string username = context.GetUsername();
-        ApiResponse<PagedResult<CategoryDto>> response = await categoriesService.GetAllAsync(username, pageNumber, pageSize, token);
+        ApiResponse<PagedResult<CategoryDto>> response = await categoriesService.GetAllAsync(username, page.PageNumber, page.PageSize, token);
 
         if (!string.IsNullOrWhiteSpace(response.Error))
         {

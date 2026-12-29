@@ -185,6 +185,7 @@ public static class WebBuilderExtensions
             builder.Services.AddScoped<IVariantAttributeRepository, VariantAttributeRepository>();
 
             // Services
+            builder.Services.AddScoped<IPageChecker, PageChecker>();
             builder.Services.AddKeyedScoped<IProductService, ProductService>(KeyedServices.ProductService);
             builder.Services.AddKeyedScoped<IProductService, CachedProductService>(KeyedServices.CachedProductService);
 

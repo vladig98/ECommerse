@@ -7,7 +7,10 @@ public static class ApiDocs
 {
     public const string PageNumber = "The page to return, starting at 1.";
 
-    public const string PageSize = "The number of items per page. Must be 1 or greater.";
+    public const string PageSize = "The number of items per page, from 1 to 1000.";
+
+    public const string InvalidPage =
+        "`pageNumber` is less than 1 or past the last page, `pageSize` is not between 1 and 1000, or one of them is not a whole number.";
 
     public const string IfMatch =
         "The version you last read, taken from the resource's `version` field. Send the plain GUID, without quotes.";

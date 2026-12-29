@@ -12,8 +12,8 @@ public static class ProductApis
                 .WithSummary("List products")
                 .WithDescription(
                     "Returns products one page at a time, newest first, with their category, media and variants. Inactive products are included.")
-                .Returns<PagedResult<ProductDto>>(StatusCodes.Status200OK, "The requested page of products. The list is empty when the page is past the end.")
-                .Returns(StatusCodes.Status400BadRequest, "`pageNumber` or `pageSize` is less than 1 or is not a whole number.")
+                .Returns<PagedResult<ProductDto>>(StatusCodes.Status200OK, "The requested page of products. The first page is empty when there are no products.")
+                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidPage)
                 .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)
                 .AllowAnonymous();
 
@@ -76,12 +76,11 @@ public static class ProductApis
     private static async Task<IResult> GetProductsAsync(
             [FromKeyedServices(KeyedServices.CachedProductService)] IProductService productsService,
             HttpContext context,
-            CancellationToken token,
-            [FromQuery, Description(ApiDocs.PageNumber)] int pageNumber = 1,
-            [FromQuery, Description(ApiDocs.PageSize)] int pageSize = 100)
+            [AsParameters] PageQuery<Product> page,
+            CancellationToken token)
     {
         string username = context.GetUsername();
-        ApiResponse<PagedResult<ProductDto>> response = await productsService.GetAllAsync(username, pageNumber, pageSize, token);
+        ApiResponse<PagedResult<ProductDto>> response = await productsService.GetAllAsync(username, page.PageNumber, page.PageSize, token);
 
         if (!string.IsNullOrWhiteSpace(response.Error))
         {

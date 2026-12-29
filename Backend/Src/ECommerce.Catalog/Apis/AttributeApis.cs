@@ -11,8 +11,8 @@ public static class AttributeApis
                 .WithTags("Attributes")
                 .WithSummary("List attributes")
                 .WithDescription("Returns variant attributes, such as `Color: Red` or `Size: L`, one page at a time, newest first.")
-                .Returns<PagedResult<VariantAttributeDto>>(StatusCodes.Status200OK, "The requested page of attributes. The list is empty when the page is past the end.")
-                .Returns(StatusCodes.Status400BadRequest, "`pageNumber` or `pageSize` is less than 1 or is not a whole number.")
+                .Returns<PagedResult<VariantAttributeDto>>(StatusCodes.Status200OK, "The requested page of attributes. The first page is empty when there are no attributes.")
+                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidPage)
                 .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)
                 .AllowAnonymous();
 
@@ -74,12 +74,11 @@ public static class AttributeApis
     private static async Task<IResult> GetAttributesAsync(
             [FromKeyedServices(KeyedServices.CachedAttributeService)] IVariantAttributeService attributeService,
             HttpContext context,
-            CancellationToken token,
-            [FromQuery, Description(ApiDocs.PageNumber)] int pageNumber = 1,
-            [FromQuery, Description(ApiDocs.PageSize)] int pageSize = 100)
+            [AsParameters] PageQuery<VariantAttributeModel> page,
+            CancellationToken token)
     {
         string username = context.GetUsername();
-        ApiResponse<PagedResult<VariantAttributeDto>> response = await attributeService.GetAllAsync(username, pageNumber, pageSize, token);
+        ApiResponse<PagedResult<VariantAttributeDto>> response = await attributeService.GetAllAsync(username, page.PageNumber, page.PageSize, token);
 
         if (!string.IsNullOrWhiteSpace(response.Error))
         {

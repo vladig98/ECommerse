@@ -35,4 +35,6 @@ public static class Constants
 
     public const int DecimalPrecision = 18;
     public const int DecimalScale = 2;
+
+    public const int PageMaxSize = 1000;
 }
