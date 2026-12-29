@@ -3,10 +3,14 @@
 public class OutboxPublisherService(
     IServiceProvider serviceProvider,
     IMessageProducer messageProducer,
+    IGuidGenerator guidGenerator,
+    TimeProvider timeProvider,
     ILogger<OutboxPublisherService> logger) : BackgroundService
 {
-    private const string topic = "products";
+    private const string Topic = "products";
     private const int MaxRetries = 5;
+    private const int BatchSize = 100;
+    private const int DelayInSeconds = 5;
 
     private readonly Dictionary<Guid, int> _messageRetries = [];
 
@@ -23,13 +27,13 @@ public class OutboxPublisherService(
 
                 List<EventMessage> messages = await dbContext.EventMessages
                     .OrderBy(x => x.CreatedAt)
-                    .Take(100)
+                    .Take(BatchSize)
                     .ToListAsync(stoppingToken);
 
                 if (messages.Count == 0)
                 {
                     _messageRetries.Clear();
-                    await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                    await Task.Delay(TimeSpan.FromSeconds(DelayInSeconds), stoppingToken);
                     continue;
                 }
 
@@ -40,19 +44,10 @@ public class OutboxPublisherService(
                 {
                     try
                     {
-                        ISpecificRecord avroMessage = msg.EventType switch
-                        {
-                            nameof(ProductCreated) => MapToProductCreatedAvro(msg.Value),
-                            nameof(ProductUpdated) => MapToProductUpdatedAvro(msg.Value),
-                            nameof(ProductDeleted) => MapToProductDeletedAvro(msg.Value),
-                            nameof(ProductPriceChanged) => MapToProductPriceChangedAvro(msg.Value),
-                            _ => throw new InvalidOperationException($"Unknown event type: {msg.EventType}")
-                        };
-
-                        await messageProducer.PublishAsync(topic, msg.Key, avroMessage, stoppingToken);
+                        await messageProducer.PublishAsync(Topic, msg.Key, msg.ToAvro(), stoppingToken);
 
                         successfullyProcessed.Add(msg);
-                        _messageRetries.Remove(msg.Id);
+                        _ = _messageRetries.Remove(msg.Id);
                     }
                     catch (Exception ex)
                     {
@@ -90,172 +85,17 @@ public class OutboxPublisherService(
             }
             catch (Exception)
             {
-                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                await Task.Delay(TimeSpan.FromSeconds(DelayInSeconds), stoppingToken);
             }
         }
     }
 
-    private static async Task RouteSingleToDlqAsync(IServiceProvider sp, EventMessage msg, Exception exception, CancellationToken token)
+    private async Task RouteSingleToDlqAsync(IServiceProvider sp, EventMessage msg, Exception exception, CancellationToken token)
     {
         await using AsyncServiceScope scope = sp.CreateAsyncScope();
         MainDbContext dbContext = scope.ServiceProvider.GetRequiredService<MainDbContext>();
 
-        DeadLetterMessage deadLetter = new()
-        {
-            Id = Guid.NewGuid(),
-            OriginalMessageId = msg.Id,
-            Source = "OutboxPublisher",
-            Key = msg.Key,
-            EventType = msg.EventType,
-            Payload = msg.Value,
-            ErrorReason = exception.Message,
-            FailedAt = DateTime.UtcNow
-        };
-
-        dbContext.DeadLetterMessages.Add(deadLetter);
+        dbContext.DeadLetterMessages.Add(msg.ToDeadLetter(guidGenerator.NewV7(), exception.Message, timeProvider.GetUtcNow().UtcDateTime));
         await dbContext.SaveChangesAsync(token);
-    }
-
-    private static ProductDeletedAvro MapToProductDeletedAvro(string jsonValue)
-    {
-        ProductDeleted? domainEvent = JsonSerializer.Deserialize<ProductDeleted>(jsonValue)
-            ?? throw new InvalidOperationException("Failed to deserialize ProductDeleted.");
-
-        return new ProductDeletedAvro
-        {
-            Id = domainEvent.Id
-        };
-    }
-
-    private static ProductPriceChangedAvro MapToProductPriceChangedAvro(string jsonValue)
-    {
-        ProductPriceChanged? domainEvent = JsonSerializer.Deserialize<ProductPriceChanged>(jsonValue)
-            ?? throw new InvalidOperationException("Failed to deserialize ProductPriceChanged.");
-
-        return new ProductPriceChangedAvro
-        {
-            ProductId = domainEvent.ProductId,
-            VariantId = domainEvent.VariantId,
-            Sku = domainEvent.Sku,
-            NewPrice = CreateAvroDecimal(domainEvent.NewPrice, 2)
-        };
-    }
-
-    private static Avro.AvroDecimal CreateAvroDecimal(decimal value, int scale)
-    {
-        // 1. Shift the decimal point to get the unscaled integer (e.g., 3.99 -> 399)
-        decimal unscaled = Math.Round(value * (decimal)Math.Pow(10, scale));
-
-        // 2. Convert directly to BigInteger
-        System.Numerics.BigInteger bigIntValue = new(unscaled);
-
-        // 3. Pass the BigInteger and scale directly into the constructor
-        return new Avro.AvroDecimal(bigIntValue, scale);
-    }
-
-    private static ProductCreatedAvro MapToProductCreatedAvro(string jsonValue)
-    {
-        ProductCreated? e = JsonSerializer.Deserialize<ProductCreated>(jsonValue)
-            ?? throw new InvalidOperationException("Failed to deserialize ProductCreated.");
-
-        return new ProductCreatedAvro
-        {
-            Id = e.Id,
-            Title = e.Title,
-            Slug = e.Slug,
-            Description = e.Description,
-            Brand = e.Brand,
-            IsActive = e.IsActive,
-            Category = e.Category == null ? null : new CategoryEventDtoAvro
-            {
-                Id = e.Category.Id,
-                Name = e.Category.Name,
-                Slug = e.Category.Slug
-            },
-            Media = [.. e.Media.Select(m => new ProductMediaEventDtoAvro
-            {
-                Id = m.Id,
-                Url = m.Url,
-                AltText = m.AltText,
-                Type = (int)m.Type,
-                DisplayOrder = m.DisplayOrder,
-                IsPrimary = m.IsPrimary
-            })],
-            Variants = [.. e.Variants.Select(v => new ProductVariantEventDtoAvro
-            {
-                Id = v.Id,
-                Sku = v.Sku,
-                BasePrice = CreateAvroDecimal(v.BasePrice, 2),
-                Gtin = v.Gtin,
-                Media = [.. v.Media.Select(m => new ProductMediaEventDtoAvro
-                {
-                    Id = m.Id,
-                    Url = m.Url,
-                    AltText = m.AltText,
-                    Type = (int)m.Type,
-                    DisplayOrder = m.DisplayOrder,
-                    IsPrimary = m.IsPrimary
-                })],
-                Attributes = [.. v.Attributes.Select(a => new VariantAttributeEventDtoAvro
-                {
-                    Id = a.Id,
-                    Name = a.Name,
-                    Value = a.Value
-                })]
-            })]
-        };
-    }
-
-    private static ProductUpdatedAvro MapToProductUpdatedAvro(string jsonValue)
-    {
-        ProductUpdated? e = JsonSerializer.Deserialize<ProductUpdated>(jsonValue)
-            ?? throw new InvalidOperationException("Failed to deserialize ProductUpdated.");
-
-        return new ProductUpdatedAvro
-        {
-            Id = e.Id,
-            Title = e.Title,
-            Slug = e.Slug,
-            Description = e.Description,
-            Brand = e.Brand,
-            IsActive = e.IsActive,
-            Category = e.Category == null ? null : new CategoryEventDtoAvro
-            {
-                Id = e.Category.Id,
-                Name = e.Category.Name,
-                Slug = e.Category.Slug
-            },
-            Media = [.. e.Media.Select(m => new ProductMediaEventDtoAvro
-            {
-                Id = m.Id,
-                Url = m.Url,
-                AltText = m.AltText,
-                Type = (int)m.Type,
-                DisplayOrder = m.DisplayOrder,
-                IsPrimary = m.IsPrimary
-            })],
-            Variants = [.. e.Variants.Select(v => new ProductVariantEventDtoAvro
-            {
-                Id = v.Id,
-                Sku = v.Sku,
-                BasePrice = CreateAvroDecimal(v.BasePrice, 2),
-                Gtin = v.Gtin,
-                Media = [.. v.Media.Select(m => new ProductMediaEventDtoAvro
-                {
-                    Id = m.Id,
-                    Url = m.Url,
-                    AltText = m.AltText,
-                    Type = (int)m.Type,
-                    DisplayOrder = m.DisplayOrder,
-                    IsPrimary = m.IsPrimary
-                })],
-                Attributes = [.. v.Attributes.Select(a => new VariantAttributeEventDtoAvro
-                {
-                    Id = a.Id,
-                    Name = a.Name,
-                    Value = a.Value
-                })]
-            })]
-        };
     }
 }

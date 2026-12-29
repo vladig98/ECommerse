@@ -29,7 +29,8 @@ public sealed class OutboxPublisherServiceTests : IDisposable
         // Inject the In-Memory DbContext whenever the scope asks for it
         _serviceProviderMock.Setup(x => x.GetService(typeof(MainDbContext))).Returns(_dbContext);
 
-        _service = new OutboxPublisherService(_serviceProviderMock.Object, _producerMock.Object, _logger);
+        _service = new OutboxPublisherService(
+            _serviceProviderMock.Object, _producerMock.Object, new GuidGenerator(), TimeProvider.System, _logger);
     }
 
     public void Dispose()
