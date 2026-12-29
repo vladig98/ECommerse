@@ -290,6 +290,59 @@ public sealed class ProductsRepositoryTests : IDisposable
         Assert.All(stored, x => Assert.Equal(product.Id, x.ProductId));
     }
 
+    [Fact]
+    public async Task UpdateAsyncDeletesMediaRemovedFromVariant()
+    {
+        // Arrange
+        Product tracked = await AddAndReloadProductWithMediaAsync();
+        ProductVariant variant = tracked.Variants.Single();
+
+        // The variant stays but its photo is left out
+        tracked.Update(CreateUpdateDto(tracked, [new UpdateProductVariantDto(variant.Id, "sku-1", 10, null, [], [])]));
+
+        // Act
+        await _productsRepository.UpdateAsync(tracked, tracked.Version, CancellationToken.None);
+
+        // Assert
+        ProductMedia stored = Assert.Single(await _dbContext.ProductMedia.AsNoTracking().ToListAsync(CancellationToken.None));
+        Assert.Equal("product-photo", stored.Url);
+    }
+
+    [Fact]
+    public async Task UpdateAsyncDeletesMediaOfRemovedVariant()
+    {
+        // Arrange
+        Product tracked = await AddAndReloadProductWithMediaAsync();
+        tracked.Update(CreateUpdateDto(tracked, []));
+
+        // Act
+        await _productsRepository.UpdateAsync(tracked, tracked.Version, CancellationToken.None);
+
+        // Assert
+        Assert.Empty(await _dbContext.ProductVariants.AsNoTracking().ToListAsync(CancellationToken.None));
+
+        ProductMedia stored = Assert.Single(await _dbContext.ProductMedia.AsNoTracking().ToListAsync(CancellationToken.None));
+        Assert.Equal("product-photo", stored.Url);
+    }
+
+    private async Task<Product> AddAndReloadProductWithMediaAsync()
+    {
+        Product product = await _productsRepository.AddAsync(await CreateProductWithMediaAsync(), CancellationToken.None);
+        _dbContext.ChangeTracker.Clear();
+
+        return (await _productsRepository.GetAsync(product.Id, CancellationToken.None))!;
+    }
+
+    // Keeps the product's own photo
+    private static UpdateProductDto CreateUpdateDto(Product product, List<UpdateProductVariantDto> variants)
+    {
+        ProductMedia photo = product.Media.Single(x => x.ProductVariantId is null);
+
+        return new UpdateProductDto("Title", "slug", null, null, true, product.CategoryId,
+            [new UpdateProductMediaDto(photo.Id, photo.Url, null, MediaType.Image, 1, true)],
+            variants);
+    }
+
     private async Task<Product> CreateProductWithMediaAsync()
     {
         Category category = new() { Name = "Laptops", Slug = "laptops" };

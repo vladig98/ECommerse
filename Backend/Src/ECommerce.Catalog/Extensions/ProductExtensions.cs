@@ -14,7 +14,10 @@ public static class ProductExtensions
             product.Title = updateProductDto.Title;
 
             UpdateProductMedia(product, updateProductDto);
+
+            List<ProductMedia> previousVariantMedia = [.. product.Variants.SelectMany(x => x.Media)];
             UpdateProductVariant(product, updateProductDto);
+            RemoveDetachedVariantMedia(product, previousVariantMedia);
 
             product.LinkVariantMedia();
         }
@@ -149,6 +152,16 @@ public static class ProductExtensions
         foreach (ProductVariant toInsert in variantsToInsert)
         {
             product.Variants.Add(toInsert);
+        }
+    }
+
+    // Media removed from a variant still belongs to the product and would become one of its own photos.
+    // Removing it from the product as well makes EF delete it
+    private static void RemoveDetachedVariantMedia(Product product, List<ProductMedia> previousVariantMedia)
+    {
+        foreach (ProductMedia media in previousVariantMedia.Except(product.Variants.SelectMany(x => x.Media)))
+        {
+            product.Media.Remove(media);
         }
     }
 
