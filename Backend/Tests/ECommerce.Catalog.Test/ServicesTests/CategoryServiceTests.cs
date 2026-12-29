@@ -1,345 +1,275 @@
-﻿namespace ECommerce.Catalog.Test.ServicesTests;
+﻿using Npgsql;
 
-public class CategoryServiceTests
+namespace ECommerce.Catalog.Test.ServicesTests;
+
+public sealed class CategoryServiceTests
 {
-    private readonly Mock<ICategoryRepository> _repositoryMock;
-    private readonly Mock<ILogger> _loggerMock;
+    private const string Username = "testuser";
+
+    private readonly Guid _version = Guid.NewGuid();
+    private readonly Category _parent = new() { Name = "Electronics", Slug = "electronics" };
+    private readonly Category _category = new() { Name = "Laptops", Slug = "laptops" };
+
+    private readonly Mock<ICategoryRepository> _repository = new();
     private readonly CategoryService _service;
 
+    // By default the repository finds and saves everything. Each test changes only what it is about
     public CategoryServiceTests()
     {
-        _repositoryMock = new Mock<ICategoryRepository>();
-        _loggerMock = new Mock<ILogger>();
-        _loggerMock.Setup(x => x.ForContext<CategoryService>()).Returns(_loggerMock.Object);
-        _service = new CategoryService(_repositoryMock.Object, _loggerMock.Object);
+        _repository.Setup(x => x.AddAsync(It.IsAny<Category>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Category category, CancellationToken _) => category);
+        _repository.Setup(x => x.GetAsync(_category.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(_category);
+        _repository.Setup(x => x.UpdateAsync(_category, _version, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(_category);
+        _repository.Setup(x => x.DeleteAsync(_category.Id, _version, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((_category, false));
+
+        Mock<ILogger> logger = new();
+        logger.Setup(x => x.ForContext<CategoryService>()).Returns(logger.Object);
+        _service = new CategoryService(_repository.Object, logger.Object);
     }
 
-    // --- CreateAsync Tests ---
+    // --- Happy flows ---
 
     [Fact]
-    public async Task CreateAsyncReturnsSuccessWhenValid()
+    public async Task CreateAsyncReturnsNewCategory()
     {
-        // Arrange
-        CreateCategoryDto dto = new("Laptops", "laptops", null);
-        Category createdCategory = new() { Id = Guid.NewGuid(), Name = "Laptops", Slug = "laptops" };
+        ApiResponse<CategoryDto> response = await _service.CreateAsync(
+            Username, new CreateCategoryDto("Phones", "phones", _parent.Id), CancellationToken.None);
 
-        _repositoryMock.Setup(x => x.AddAsync(It.IsAny<Category>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(createdCategory);
+        AssertSuccess(response, "Phones", "phones");
+        _repository.Verify(x => x.AddAsync(
+            It.Is<Category>(c => c.Id == response.Data!.Id && c.ParentCategoryId == _parent.Id), It.IsAny<CancellationToken>()), Times.Once);
+    }
 
-        // Act
-        ApiResponse<CategoryDto> response = await _service.CreateAsync("testuser", dto, CancellationToken.None);
+    [Fact]
+    public async Task GetAsyncReturnsCategory()
+    {
+        ApiResponse<CategoryDto> response = await _service.GetAsync(Username, _category.Id, CancellationToken.None);
 
-        // Assert
+        AssertSuccess(response, "Laptops", "laptops");
+    }
+
+    [Fact]
+    public async Task GetAllAsyncReturnsPage()
+    {
+        SetupPage(new PagedResult<Category>([_parent, _category], 12, 2, 5, 3));
+
+        ApiResponse<PagedResult<CategoryDto>> response = await _service.GetAllAsync(Username, 2, 5, CancellationToken.None);
+
         Assert.Equal(ErrorCodes.None, response.Code);
-        Assert.NotNull(response.Data);
-        Assert.Equal(createdCategory.Id, response.Data.Id);
-        Assert.Null(response.Error);
+        Assert.Equal(["Electronics", "Laptops"], response.Data!.Items.Select(x => x.Name));
+        Assert.Equal((12, 2, 5, 3),
+            (response.Data.TotalCount, response.Data.PageNumber, response.Data.ItemsPerPage, response.Data.TotalPages));
     }
 
     [Fact]
-    public async Task CreateAsyncReturnsFailureOnDbUpdateException()
+    public async Task UpdateAsyncReturnsChangedCategory()
     {
-        // Arrange
-        CreateCategoryDto dto = new("Laptops", "laptops", null);
+        ApiResponse<CategoryDto> response = await UpdateAsync(_parent.Id);
 
-        _repositoryMock.Setup(x => x.AddAsync(It.IsAny<Category>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new DbUpdateException("Constraint violation"));
-
-        // Act
-        ApiResponse<CategoryDto> response = await _service.CreateAsync("testuser", dto, CancellationToken.None);
-
-        // Assert
-        Assert.Equal(ErrorCodes.Generic, response.Code);
-        Assert.Null(response.Data);
-        Assert.Contains("database constraint was violated", response.Error, StringComparison.Ordinal);
+        AssertSuccess(response, "Notebooks", "notebooks");
+        Assert.Equal(_parent.Id, _category.ParentCategoryId);
+        _repository.Verify(x => x.UpdateAsync(_category, _version, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task CreateAsyncReturnsFailureOnGenericException()
+    public async Task DeleteAsyncReturnsDeletedCategory()
     {
-        // Arrange
-        CreateCategoryDto dto = new("Laptops", "laptops", null);
-
-        _repositoryMock.Setup(x => x.AddAsync(It.IsAny<Category>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new TimeoutException("Catastrophic failure"));
-
-        // Act
-        ApiResponse<CategoryDto> response = await _service.CreateAsync("testuser", dto, CancellationToken.None);
-
-        // Assert
-        Assert.Equal(ErrorCodes.Generic, response.Code);
-        Assert.Contains("unexpected error occurred", response.Error, StringComparison.Ordinal);
+        AssertSuccess(await RunAsync("delete"), "Laptops", "laptops");
     }
 
-    // --- DeleteAsync Tests ---
+    // --- Database errors ---
 
-    [Fact]
-    public async Task DeleteAsyncReturnsSuccessWhenValid()
+    // The connection fails, so nothing is wrong with the request
+    [Theory]
+    [InlineData("create")]
+    [InlineData("get")]
+    [InlineData("update")]
+    [InlineData("delete")]
+    public async Task DatabaseFailureReturnsGenericError(string method)
     {
-        // Arrange
-        Guid id = Guid.NewGuid();
-        Guid version = Guid.NewGuid();
-        Category deletedCategory = new() { Id = id, Name = "Laptops", Slug = "laptops" };
+        SetupException(method, new NpgsqlException("Secret connection details"));
 
-        _repositoryMock.Setup(x => x.DeleteAsync(id, version, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((deletedCategory, false));
-
-        // Act
-        ApiResponse<CategoryDto> response = await _service.DeleteAsync("testuser", id, version, CancellationToken.None);
-
-        // Assert
-        Assert.Equal(ErrorCodes.None, response.Code);
-        Assert.NotNull(response.Data);
-        Assert.Equal(id, response.Data.Id);
+        AssertError(await RunAsync(method), ErrorCodes.Generic, "unexpected error occurred");
     }
 
     [Fact]
-    public async Task DeleteAsyncReturnsNotFoundWhenEntityMissing()
+    public async Task GetAllAsyncReturnsGenericErrorWhenDatabaseFails()
     {
-        // Arrange
-        _repositoryMock.Setup(x => x.DeleteAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((null, false));
+        _repository.Setup(x => x.GetAllAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NpgsqlException("Secret connection details"));
 
-        // Act
-        ApiResponse<CategoryDto> response = await _service.DeleteAsync("testuser", Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None);
-
-        // Assert
-        Assert.Equal(ErrorCodes.NotFound, response.Code);
-        Assert.Contains("could not be found", response.Error, StringComparison.Ordinal);
+        AssertError(await _service.GetAllAsync(Username), ErrorCodes.Generic, "unexpected error occurred");
     }
 
+    [Theory]
+    [InlineData("create", PostgresErrorCodes.CheckViolation, "constraint was violated")]
+    [InlineData("create", PostgresErrorCodes.UniqueViolation, "constraint was violated")]
+    [InlineData("create", PostgresErrorCodes.ForeignKeyViolation, "constraint was violated")]
+    [InlineData("update", PostgresErrorCodes.CheckViolation, "constraint was violated")]
+    [InlineData("update", PostgresErrorCodes.UniqueViolation, "constraint was violated")]
+    [InlineData("update", PostgresErrorCodes.ForeignKeyViolation, "constraint was violated")]
+    [InlineData("delete", PostgresErrorCodes.CheckViolation, "referenced by other records")]
+    [InlineData("delete", PostgresErrorCodes.ForeignKeyViolation, "referenced by other records")]
+    public async Task ConstraintViolationReturnsItsOwnError(string method, string sqlState, string error)
+    {
+        PostgresException violation = new("Secret table details", "ERROR", "ERROR", sqlState);
+        SetupException(method, new DbUpdateException("Secret table details", violation));
+
+        AssertError(await RunAsync(method), ErrorCodes.Generic, error);
+    }
+
+    [Theory]
+    [InlineData("update")]
+    [InlineData("delete")]
+    public async Task ConcurrencyConflictReturnsConflict(string method)
+    {
+        SetupException(method, new DbUpdateConcurrencyException("Secret table details"));
+
+        AssertError(await RunAsync(method), ErrorCodes.Conflict, "modified by another process");
+    }
+
+    // --- Missing or in use ---
+
+    [Theory]
+    [InlineData("get")]
+    [InlineData("update")]
+    [InlineData("delete")]
+    public async Task MissingCategoryReturnsNotFound(string method)
+    {
+        _repository.Setup(x => x.GetAsync(_category.Id, It.IsAny<CancellationToken>())).ReturnsAsync((Category?)null);
+        _repository.Setup(x => x.DeleteAsync(_category.Id, _version, It.IsAny<CancellationToken>())).ReturnsAsync((null, false));
+
+        AssertError(await RunAsync(method), ErrorCodes.NotFound, "could not be found");
+        AssertNothingWasUpdated();
+    }
+
+    // DeleteAsyncReturnsDeletedCategory covers a category that is not in use
     [Fact]
     public async Task DeleteAsyncReturnsBadRequestWhenCategoryIsInUse()
     {
-        // Arrange
-        _repositoryMock.Setup(x => x.DeleteAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((null, true));
+        _repository.Setup(x => x.DeleteAsync(_category.Id, _version, It.IsAny<CancellationToken>())).ReturnsAsync((null, true));
 
-        // Act
-        ApiResponse<CategoryDto> response = await _service.DeleteAsync("testuser", Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None);
-
-        // Assert
-        Assert.Equal(ErrorCodes.BadRequest, response.Code);
-        Assert.Contains("still has subcategories or products", response.Error, StringComparison.Ordinal);
+        AssertError(await RunAsync("delete"), ErrorCodes.BadRequest, "still has subcategories or products");
     }
 
-    [Fact]
-    public async Task DeleteAsyncReturnsConflictOnConcurrencyException()
+    // --- Pages ---
+
+    [Theory]
+    [InlineData(1, 0)]  // There are no categories at all
+    [InlineData(99, 3)] // The page is past the end
+    public async Task GetAllAsyncReturnsEmptyPage(int pageNumber, int totalCount)
     {
-        // Arrange
-        _repositoryMock.Setup(x => x.DeleteAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new DbUpdateConcurrencyException("Concurrency conflict"));
+        SetupPage(new PagedResult<Category>([], totalCount, pageNumber, 10, totalCount));
 
-        // Act
-        ApiResponse<CategoryDto> response = await _service.DeleteAsync("testuser", Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None);
+        ApiResponse<PagedResult<CategoryDto>> response = await _service.GetAllAsync(Username, pageNumber, 10, CancellationToken.None);
 
-        // Assert
-        Assert.Equal(ErrorCodes.Conflict, response.Code);
-        Assert.Contains("modified by another process", response.Error, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task DeleteAsyncReturnsFailureOnDbUpdateException()
-    {
-        // Arrange
-        _repositoryMock.Setup(x => x.DeleteAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new DbUpdateException("Foreign key violation"));
-
-        // Act
-        ApiResponse<CategoryDto> response = await _service.DeleteAsync("testuser", Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None);
-
-        // Assert
-        Assert.Equal(ErrorCodes.Generic, response.Code);
-        Assert.Contains("currently referenced by other records", response.Error, StringComparison.Ordinal);
-    }
-
-    // --- GetAllAsync Tests ---
-
-    [Fact]
-    public async Task GetAllAsyncReturnsSuccessWithPagedData()
-    {
-        // Arrange
-        List<Category> items = [new() { Id = Guid.NewGuid(), Name = "Cat 1", Slug = "cat-1" }];
-        PagedResult<Category> pagedResult = new(items, 1, 1, 100, 1);
-
-        _repositoryMock.Setup(x => x.GetAllAsync(1, 100, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(pagedResult);
-
-        // Act
-        ApiResponse<PagedResult<CategoryDto>> response = await _service.GetAllAsync("testuser", 1, 100, CancellationToken.None);
-
-        // Assert
         Assert.Equal(ErrorCodes.None, response.Code);
-        Assert.NotNull(response.Data);
-        Assert.Single(response.Data.Items);
-        Assert.Equal(1, response.Data.TotalCount);
+        Assert.Empty(response.Data!.Items);
+        Assert.Equal(totalCount, response.Data.TotalCount);
     }
 
-    [Fact]
-    public async Task GetAllAsyncReturnsFailureOnException()
+    [Theory]
+    [InlineData(0, 10)]
+    [InlineData(-1, 10)]
+    [InlineData(1, 0)]
+    [InlineData(1, -1)]
+    public async Task GetAllAsyncReturnsBadRequestForInvalidPage(int pageNumber, int itemsPerPage)
     {
-        // Arrange
-        _repositoryMock.Setup(x => x.GetAllAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new TimeoutException("Database down"));
+        SetupPage(new PagedResult<Category>([], 0, pageNumber, itemsPerPage, 0));
 
-        // Act
-        ApiResponse<PagedResult<CategoryDto>> response = await _service.GetAllAsync("testuser", 1, 100, CancellationToken.None);
-
-        // Assert
-        Assert.Equal(ErrorCodes.Generic, response.Code);
-        Assert.Contains("unexpected error occurred", response.Error, StringComparison.Ordinal);
+        AssertError(await _service.GetAllAsync(Username, pageNumber, itemsPerPage, CancellationToken.None), ErrorCodes.BadRequest, "1 or greater");
+        _repository.Verify(x => x.GetAllAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    // --- GetAsync Tests ---
-
-    [Fact]
-    public async Task GetAsyncReturnsSuccessWhenFound()
-    {
-        // Arrange
-        Guid id = Guid.NewGuid();
-        Category category = new() { Id = id, Name = "Laptops", Slug = "laptops" };
-
-        _repositoryMock.Setup(x => x.GetAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(category);
-
-        // Act
-        ApiResponse<CategoryDto> response = await _service.GetAsync("testuser", id, CancellationToken.None);
-
-        // Assert
-        Assert.Equal(ErrorCodes.None, response.Code);
-        Assert.NotNull(response.Data);
-        Assert.Equal(id, response.Data.Id);
-    }
-
-    [Fact]
-    public async Task GetAsyncReturnsNotFoundWhenMissing()
-    {
-        // Arrange
-        _repositoryMock.Setup(x => x.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Category?)null);
-
-        // Act
-        ApiResponse<CategoryDto> response = await _service.GetAsync("testuser", Guid.NewGuid(), CancellationToken.None);
-
-        // Assert
-        Assert.Equal(ErrorCodes.NotFound, response.Code);
-    }
-
-    [Fact]
-    public async Task GetAsyncReturnsFailureOnException()
-    {
-        // Arrange
-        _repositoryMock.Setup(x => x.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new TimeoutException("Timeout"));
-
-        // Act
-        ApiResponse<CategoryDto> response = await _service.GetAsync("testuser", Guid.NewGuid(), CancellationToken.None);
-
-        // Assert
-        Assert.Equal(ErrorCodes.Generic, response.Code);
-    }
-
-    // --- UpdateAsync Tests ---
-
-    [Fact]
-    public async Task UpdateAsyncReturnsSuccessWhenValid()
-    {
-        // Arrange
-        Guid id = Guid.NewGuid();
-        Guid version = Guid.NewGuid();
-        Category existingCategory = new() { Id = id, Name = "Old Name", Slug = "old-slug" };
-        UpdateCategoryDto dto = new("New Name", "new-slug", null);
-
-        _repositoryMock.Setup(x => x.GetAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(existingCategory);
-
-        _repositoryMock.Setup(x => x.UpdateAsync(existingCategory, version, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(existingCategory);
-
-        // Act
-        ApiResponse<CategoryDto> response = await _service.UpdateAsync("testuser", id, version, dto, CancellationToken.None);
-
-        // Assert
-        Assert.Equal(ErrorCodes.None, response.Code);
-        Assert.NotNull(response.Data);
-        Assert.Equal("New Name", response.Data.Name); // Verifies the mutation happened
-    }
-
-    [Fact]
-    public async Task UpdateAsyncReturnsNotFoundWhenMissing()
-    {
-        // Arrange
-        _repositoryMock.Setup(x => x.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Category?)null);
-
-        // Act
-        ApiResponse<CategoryDto> response = await _service.UpdateAsync("testuser", Guid.NewGuid(), Guid.NewGuid(), new UpdateCategoryDto("A", "a", null), CancellationToken.None);
-
-        // Assert
-        Assert.Equal(ErrorCodes.NotFound, response.Code);
-        _repositoryMock.Verify(x => x.UpdateAsync(It.IsAny<Category>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task UpdateAsyncReturnsConflictOnConcurrencyException()
-    {
-        // Arrange
-        Guid id = Guid.NewGuid();
-        Category existingCategory = new() { Id = id, Name = "Category", Slug = "category" };
-
-        _repositoryMock.Setup(x => x.GetAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(existingCategory);
-
-        _repositoryMock.Setup(x => x.UpdateAsync(existingCategory, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new DbUpdateConcurrencyException("Conflict"));
-
-        // Act
-        ApiResponse<CategoryDto> response = await _service.UpdateAsync("testuser", id, Guid.NewGuid(), new UpdateCategoryDto("A", "a", null), CancellationToken.None);
-
-        // Assert
-        Assert.Equal(ErrorCodes.Conflict, response.Code);
-    }
-
-    [Fact]
-    public async Task UpdateAsyncReturnsFailureOnDbUpdateException()
-    {
-        // Arrange
-        Guid id = Guid.NewGuid();
-        Category existingCategory = new() { Id = id, Name = "Category", Slug = "category" };
-
-        _repositoryMock.Setup(x => x.GetAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(existingCategory);
-
-        _repositoryMock.Setup(x => x.UpdateAsync(existingCategory, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new DbUpdateException("Duplicate slug"));
-
-        // Act
-        ApiResponse<CategoryDto> response = await _service.UpdateAsync("testuser", id, Guid.NewGuid(), new UpdateCategoryDto("A", "a", null), CancellationToken.None);
-
-        // Assert
-        Assert.Equal(ErrorCodes.Generic, response.Code);
-        Assert.Contains("database constraint was violated", response.Error, StringComparison.Ordinal);
-    }
+    // --- Cycles ---
 
     [Fact]
     public async Task UpdateAsyncReturnsBadRequestWhenParentWouldCreateCycle()
     {
-        // Arrange
-        Guid id = Guid.NewGuid();
-        Guid parentId = Guid.NewGuid();
-        Category existingCategory = new() { Id = id, Name = "Electronics", Slug = "electronics" };
+        _repository.Setup(x => x.WouldCreateCycleAsync(_category.Id, _parent.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
-        _repositoryMock.Setup(x => x.GetAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(existingCategory);
+        AssertError(await UpdateAsync(_parent.Id), ErrorCodes.BadRequest, "cannot be placed under itself");
 
-        _repositoryMock.Setup(x => x.WouldCreateCycleAsync(id, parentId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+        Assert.Equal("Laptops", _category.Name);
+        AssertNothingWasUpdated();
+    }
 
-        // Act
-        ApiResponse<CategoryDto> response = await _service.UpdateAsync("testuser", id, Guid.NewGuid(), new UpdateCategoryDto("Electronics", "electronics", parentId), CancellationToken.None);
+    // A cycle needs something below the new category, and nothing can be below an ID that didn't exist until now.
+    // That only holds while the server picks the ID. If requests could send one, creating would need the same check as updating
+    [Fact]
+    public async Task CreateAsyncCannotCreateCycleBecauseTheIdIsAlwaysNew()
+    {
+        CreateCategoryDto dto = new("Phones", "phones", _parent.Id);
 
-        // Assert
-        Assert.Equal(ErrorCodes.BadRequest, response.Code);
-        _repositoryMock.Verify(x => x.UpdateAsync(It.IsAny<Category>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        ApiResponse<CategoryDto> first = await _service.CreateAsync(Username, dto, CancellationToken.None);
+        ApiResponse<CategoryDto> second = await _service.CreateAsync(Username, dto, CancellationToken.None);
+
+        Guid[] ids = [Guid.Empty, _parent.Id, first.Data!.Id, second.Data!.Id];
+        Assert.Equal(ids.Length, ids.Distinct().Count());
+        Assert.DoesNotContain(typeof(CreateCategoryDto).GetProperties(), x => x.Name == nameof(Category.Id));
+    }
+
+    // --- Helpers ---
+
+    private Task<ApiResponse<CategoryDto>> RunAsync(string method)
+    {
+        return method switch
+        {
+            "create" => _service.CreateAsync(Username, new CreateCategoryDto("Phones", "phones"), CancellationToken.None),
+            "get" => _service.GetAsync(Username, _category.Id, CancellationToken.None),
+            "update" => UpdateAsync(null),
+            "delete" => _service.DeleteAsync(Username, _category.Id, _version, CancellationToken.None),
+            _ => throw new ArgumentOutOfRangeException(nameof(method))
+        };
+    }
+
+    private Task<ApiResponse<CategoryDto>> UpdateAsync(Guid? parentId) =>
+        _service.UpdateAsync(Username, _category.Id, _version, new UpdateCategoryDto("Notebooks", "notebooks", parentId), CancellationToken.None);
+
+    private void SetupException(string method, Exception exception)
+    {
+        switch (method)
+        {
+            case "create":
+                _repository.Setup(x => x.AddAsync(It.IsAny<Category>(), It.IsAny<CancellationToken>())).ThrowsAsync(exception);
+                break;
+            case "get":
+                _repository.Setup(x => x.GetAsync(_category.Id, It.IsAny<CancellationToken>())).ThrowsAsync(exception);
+                break;
+            case "update":
+                _repository.Setup(x => x.UpdateAsync(_category, _version, It.IsAny<CancellationToken>())).ThrowsAsync(exception);
+                break;
+            case "delete":
+                _repository.Setup(x => x.DeleteAsync(_category.Id, _version, It.IsAny<CancellationToken>())).ThrowsAsync(exception);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(method));
+        }
+    }
+
+    private void SetupPage(PagedResult<Category> page) =>
+        _repository.Setup(x => x.GetAllAsync(page.PageNumber, page.ItemsPerPage, It.IsAny<CancellationToken>())).ReturnsAsync(page);
+
+    private void AssertNothingWasUpdated() =>
+        _repository.Verify(x => x.UpdateAsync(It.IsAny<Category>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+
+    private static void AssertSuccess(ApiResponse<CategoryDto> response, string name, string slug)
+    {
+        Assert.Equal(ErrorCodes.None, response.Code);
+        Assert.Null(response.Error);
+        Assert.Equal((name, slug), (response.Data?.Name, response.Data?.Slug));
+    }
+
+    private static void AssertError<T>(ApiResponse<T> response, ErrorCodes code, string error)
+    {
+        Assert.Equal(code, response.Code);
+        Assert.Null(response.Data);
+        Assert.Contains(error, response.Error, StringComparison.Ordinal);
+
+        // Details of the exception belong in the log, not in the response
+        Assert.DoesNotContain("Secret", response.Error, StringComparison.Ordinal);
     }
 }

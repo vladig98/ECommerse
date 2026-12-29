@@ -270,6 +270,7 @@ M13 covers the remaining tools as one-day labs. An alternative counts only when 
 **Testing**
 - **M1-13** Database tests MUST use real PostgreSQL through Testcontainers. Remove the in-memory provider.
 - **M1-14** Tests MUST cover domain rules (unit), HTTP and database behaviour (integration), and dependency direction (architecture).
+- **M1-29** Category moves MUST NOT create a cycle, even when they run at the same moment. **Known gap:** moving A under B while B moves under A can pass `WouldCreateCycleAsync` twice, and versions don't help because each move changes a different row. Reproduce it with an integration test on real PostgreSQL that makes both moves pass the check before either one saves. Then fix it in the repository with a lock or a `SERIALIZABLE` transaction with retry. This is write skew, the same problem as M3-11.
 
 **.NET and web fundamentals**
 - **M1-15** Write down the ASP.NET Core middleware order and why it matters. Move CORS, authentication and exception handling to the wrong place, and record what breaks.

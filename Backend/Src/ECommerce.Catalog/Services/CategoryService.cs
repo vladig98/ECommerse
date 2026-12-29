@@ -73,6 +73,12 @@ public class CategoryService(
 
     public async Task<ApiResponse<PagedResult<CategoryDto>>> GetAllAsync(string username, int pageNumber = 1, int itemsPerPage = 100, CancellationToken token = default)
     {
+        if (pageNumber < 1 || itemsPerPage < 1)
+        {
+            _logger.Warning("Read aborted: Page {Page} with {ItemsPerPage} categories per page is invalid. User: '{Username}'", pageNumber, itemsPerPage, username);
+            return ApiResponse<PagedResult<CategoryDto>>.BadRequest("The page number and page size must be 1 or greater.");
+        }
+
         try
         {
             PagedResult<Category> pagedModels = await categoryRepository.GetAllAsync(pageNumber, itemsPerPage, token);
