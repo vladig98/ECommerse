@@ -1,15 +1,21 @@
 ﻿namespace ECommerce.Catalog.Services;
 
-public class KafkaMessageProducer(IProducer<string, ISpecificRecord> producer) : IMessageProducer, IDisposable
+public class KafkaMessageProducer(
+    IProducer<string, 
+    ISpecificRecord> producer,
+    TimeProvider timeProvider) : IMessageProducer, IDisposable
 {
     private readonly IProducer<string, ISpecificRecord> _producer = producer;
+    private const string eventIdKey = "eventId";
 
-    public async Task PublishAsync<T>(string topic, string key, T message, CancellationToken token) where T : ISpecificRecord
+    public async Task PublishAsync<T>(string topic, string key, T message, Guid id, CancellationToken token) where T : ISpecificRecord
     {
         Message<string, ISpecificRecord> kafkaMessage = new()
         {
             Key = key,
-            Value = message
+            Value = message,
+            Timestamp = new Timestamp(timeProvider.GetUtcNow().UtcDateTime),
+            Headers = [new Header(eventIdKey, Encoding.UTF8.GetBytes(id.ToString()))]
         };
 
         await _producer.ProduceAsync(topic, kafkaMessage, token);

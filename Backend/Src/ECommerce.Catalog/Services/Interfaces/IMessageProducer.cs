@@ -2,5 +2,5 @@
 
 public interface IMessageProducer
 {
-    Task PublishAsync<T>(string topic, string key, T message, CancellationToken token) where T : ISpecificRecord;
+    Task PublishAsync<T>(string topic, string key, T message, Guid id, CancellationToken token) where T : ISpecificRecord;
 }
