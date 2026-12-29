@@ -19,10 +19,10 @@ public class VariantAttributeService(
 
             return ApiResponse<VariantAttributeDto>.Success(attributeDto);
         }
-        catch (DbUpdateException dbEx)
+        catch (DbUpdateException dbEx) when (dbEx.IsConstraintViolation)
         {
             _logger.Error(dbEx, "Database constraint violation while saving attribute '{Name}: {Value}'. User: '{Username}'", dto.Name, dto.Value, username);
-            return ApiResponse<VariantAttributeDto>.Failure("A database constraint was violated. This attribute name and value combination might already exist.");
+            return dbEx.ToResponse<VariantAttributeDto>("An attribute with this name and value already exists.");
         }
         catch (Exception ex)
         {
@@ -51,12 +51,12 @@ public class VariantAttributeService(
         catch (DbUpdateConcurrencyException conflict)
         {
             _logger.Error(conflict, "Concurrency error while deleting attribute '{AttributeId}'. User: '{Username}'", id, username);
-            return ApiResponse<VariantAttributeDto>.Conflict("The attribute has been modified by another process. Please refresh and try again.");
+            return ApiResponse<VariantAttributeDto>.VersionMismatch("The attribute has been modified by another process. Please refresh and try again.");
         }
-        catch (DbUpdateException dbEx)
+        catch (DbUpdateException dbEx) when (dbEx.IsStillInUse)
         {
             _logger.Error(dbEx, "Database constraint violation while deleting attribute '{AttributeId}'. User: '{Username}'", id, username);
-            return ApiResponse<VariantAttributeDto>.Failure("This attribute cannot be deleted because it is currently assigned to one or more product variants.");
+            return ApiResponse<VariantAttributeDto>.Conflict("This attribute cannot be deleted because it is currently assigned to one or more product variants.");
         }
         catch (Exception ex)
         {
@@ -142,12 +142,12 @@ public class VariantAttributeService(
         catch (DbUpdateConcurrencyException conflict)
         {
             _logger.Error(conflict, "Concurrency update error while saving attribute '{AttributeId}'. User: '{Username}'", id, username);
-            return ApiResponse<VariantAttributeDto>.Conflict("The entity has been modified by another process. Please try again.");
+            return ApiResponse<VariantAttributeDto>.VersionMismatch("The entity has been modified by another process. Please try again.");
         }
-        catch (DbUpdateException dbEx)
+        catch (DbUpdateException dbEx) when (dbEx.IsConstraintViolation)
         {
             _logger.Error(dbEx, "Database constraint violation while saving attribute '{AttributeId}'. User: '{Username}'", id, username);
-            return ApiResponse<VariantAttributeDto>.Failure("A database constraint was violated. This attribute name and value combination might already exist.");
+            return dbEx.ToResponse<VariantAttributeDto>("An attribute with this name and value already exists.");
         }
         catch (Exception ex)
         {

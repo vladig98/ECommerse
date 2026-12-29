@@ -16,6 +16,9 @@ public static class ApiResponseExtensions
         public static ApiResponse<T> Conflict(string? error) =>
             new(Error: error, Code: ErrorCodes.Conflict);
 
+        public static ApiResponse<T> VersionMismatch(string? error) =>
+            new(Error: error, Code: ErrorCodes.VersionMismatch);
+
         public static ApiResponse<T> BadRequest(string? error) =>
             new(Error: error, Code: ErrorCodes.BadRequest);
 
@@ -28,7 +31,8 @@ public static class ApiResponseExtensions
             {
                 ErrorCodes.NotFound => TypedResults.NotFound(result.Error),
                 ErrorCodes.BadRequest => TypedResults.BadRequest(result.Error),
-                ErrorCodes.Conflict => TypedResults.Json(result.Error, statusCode: StatusCodes.Status412PreconditionFailed),
+                ErrorCodes.Conflict => TypedResults.Conflict(result.Error),
+                ErrorCodes.VersionMismatch => TypedResults.Json(result.Error, statusCode: StatusCodes.Status412PreconditionFailed),
                 _ => TypedResults.InternalServerError(result.Error)
             };
         }

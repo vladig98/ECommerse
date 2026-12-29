@@ -25,6 +25,12 @@ public static class ApiDocs
     public const string InvalidDelete =
         "The ID is not a valid GUID, or the `If-Match` header is missing or is not a plain GUID.";
 
+    public const string DuplicateProduct = "The slug, a SKU or a GTIN is already in use.";
+
+    public const string DuplicateCategory = "The slug is already in use.";
+
+    public const string DuplicateAttribute = "An attribute with this name and value already exists.";
+
     public const string VersionMismatch =
         "The version in `If-Match` is out of date because someone else changed the resource. Get it again, then retry with the new version.";
 

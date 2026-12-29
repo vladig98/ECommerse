@@ -45,11 +45,22 @@ public sealed class ApiResponseExtensionsTests
     public void ConflictCreatesConflictErrorResponse()
     {
         // Act
-        ApiResponse<bool> response = ApiResponse<bool>.Conflict("Resource version conflict");
+        ApiResponse<bool> response = ApiResponse<bool>.Conflict("Slug already in use");
+
+        // Assert
+        Assert.Equal("Slug already in use", response.Error);
+        Assert.Equal(ErrorCodes.Conflict, response.Code);
+    }
+
+    [Fact]
+    public void VersionMismatchCreatesVersionMismatchErrorResponse()
+    {
+        // Act
+        ApiResponse<bool> response = ApiResponse<bool>.VersionMismatch("Resource version conflict");
 
         // Assert
         Assert.Equal("Resource version conflict", response.Error);
-        Assert.Equal(ErrorCodes.Conflict, response.Code);
+        Assert.Equal(ErrorCodes.VersionMismatch, response.Code);
     }
 
     [Fact]
@@ -113,10 +124,25 @@ public sealed class ApiResponseExtensionsTests
     }
 
     [Fact]
-    public void ToErrorResultMapsConflictToPreconditionFailedResult()
+    public void ToErrorResultMapsConflictToConflictResult()
     {
         // Arrange
-        ApiResponse<string> response = ApiResponse<string>.Conflict("Version mismatch");
+        ApiResponse<string> response = ApiResponse<string>.Conflict("Slug already in use");
+
+        // Act
+        IResult result = response.ToErrorResult();
+
+        // Assert
+        Conflict<string?> typedResult = Assert.IsType<Conflict<string?>>(result);
+        Assert.Equal(StatusCodes.Status409Conflict, typedResult.StatusCode);
+        Assert.Equal("Slug already in use", typedResult.Value);
+    }
+
+    [Fact]
+    public void ToErrorResultMapsVersionMismatchToPreconditionFailedResult()
+    {
+        // Arrange
+        ApiResponse<string> response = ApiResponse<string>.VersionMismatch("Version mismatch");
 
         // Act
         IResult result = response.ToErrorResult();

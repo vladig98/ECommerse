@@ -25,8 +25,9 @@ public static class CategoryApis
                     "Creates a category. Set `parentCategoryId` to place it under another category, or leave it empty for a top-level category. " +
                     "The slug must be unique.")
                 .Returns<CategoryDto>(StatusCodes.Status201Created, "The category was created. The `Location` header contains its URL.")
-                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidBody)
-                .Returns<string>(StatusCodes.Status500InternalServerError, "The slug already exists, the parent category does not exist, a value is missing or too long, or an unexpected error occurred. The body contains a short message.")
+                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidBody + " Also returned when the parent category does not exist.")
+                .Returns<string>(StatusCodes.Status409Conflict, ApiDocs.DuplicateCategory)
+                .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)
                 .AllowAnonymous();
 
             router.MapGet("/categories/{id}", GetCategoryAsync)
@@ -48,10 +49,11 @@ public static class CategoryApis
                     "Replaces the name, slug and parent of a category. Send `parentCategoryId` as `null` to move it to the top level. " +
                     "Send the current version in `If-Match`. The update is rejected if the category changed since you read it.")
                 .Returns<CategoryDto>(StatusCodes.Status200OK, "The updated category, with its new version.")
-                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidUpdate + " Also returned when the new parent is the category itself or one of its subcategories.")
+                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidUpdate + " Also returned when the new parent does not exist, or is the category itself or one of its subcategories.")
                 .Returns<string>(StatusCodes.Status404NotFound, "No category has this ID.")
+                .Returns<string>(StatusCodes.Status409Conflict, ApiDocs.DuplicateCategory)
                 .Returns<string>(StatusCodes.Status412PreconditionFailed, ApiDocs.VersionMismatch)
-                .Returns<string>(StatusCodes.Status500InternalServerError, "The slug already exists, the parent category does not exist, a value is missing or too long, or an unexpected error occurred. The body contains a short message.")
+                .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)
                 .AllowAnonymous();
 
             router.MapDelete("/categories/{id}", DeleteCategoryAsync)
@@ -62,8 +64,9 @@ public static class CategoryApis
                     "Permanently deletes a category. A category that has products or subcategories cannot be deleted. " +
                     "Send the current version in `If-Match`.")
                 .Returns<CategoryDto>(StatusCodes.Status200OK, "The category was deleted. The body contains its last state.")
-                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidDelete + " Also returned when the category still has products or subcategories.")
+                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidDelete)
                 .Returns<string>(StatusCodes.Status404NotFound, "No category has this ID.")
+                .Returns<string>(StatusCodes.Status409Conflict, "The category still has products or subcategories.")
                 .Returns<string>(StatusCodes.Status412PreconditionFailed, ApiDocs.VersionMismatch)
                 .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)
                 .AllowAnonymous();

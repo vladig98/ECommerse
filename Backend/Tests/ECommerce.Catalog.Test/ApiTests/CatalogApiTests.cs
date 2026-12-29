@@ -20,7 +20,7 @@ public sealed class CatalogApiTests : IClassFixture<CatalogApi>
     public static MatrixTheoryData<string, string> Endpoints => new(Resources, Operations);
 
     public static MatrixTheoryData<string, string, ErrorCodes> EndpointErrors =>
-        new(Resources, Operations, [ErrorCodes.Generic, ErrorCodes.BadRequest, ErrorCodes.NotFound, ErrorCodes.Conflict]);
+        new(Resources, Operations, [ErrorCodes.Generic, ErrorCodes.BadRequest, ErrorCodes.NotFound, ErrorCodes.Conflict, ErrorCodes.VersionMismatch]);
 
     public static MatrixTheoryData<string, string> EndpointsWithBody => new(Resources, ["create", "update"]);
 
@@ -50,7 +50,8 @@ public sealed class CatalogApiTests : IClassFixture<CatalogApi>
         {
             ErrorCodes.BadRequest => HttpStatusCode.BadRequest,
             ErrorCodes.NotFound => HttpStatusCode.NotFound,
-            ErrorCodes.Conflict => HttpStatusCode.PreconditionFailed,
+            ErrorCodes.Conflict => HttpStatusCode.Conflict,
+            ErrorCodes.VersionMismatch => HttpStatusCode.PreconditionFailed,
             _ => HttpStatusCode.InternalServerError
         }, response.StatusCode);
         Assert.Equal($"\"{CatalogApi.ServiceError}\"", await response.Content.ReadAsStringAsync(CancellationToken.None));

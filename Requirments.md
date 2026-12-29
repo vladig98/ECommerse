@@ -266,6 +266,14 @@ M13 covers the remaining tools as one-day labs. An alternative counts only when 
 - **M1-10** Reproduce a cache stampede without protection, then show how `HybridCache` prevents it within one instance.
 - **M1-11** Run two instances and show a stale read from the in-memory layer after an update. Define and document an acceptable staleness limit.
 - **M1-12** The API MUST keep serving from PostgreSQL when Redis is down.
+- **M1-31** A cache clear MUST NOT get lost when Redis is down, when the app restarts, or when several instances run. Do this after Kafka and the background services. **Known gap:** a clear that fails is only logged, so old values can come back when Redis returns. Also, `RemoveByTagAsync` only clears Redis and the memory of the instance that calls it, so other instances keep the old value for up to 5 minutes, even when Redis is healthy. The plan:
+  - Save the tag to clear in a table, in the same transaction as the change, like the outbox does.
+  - Every instance polls the table and calls `RemoveByTagAsync` for each new row, which also clears its own memory. If the Redis part fails, it retries that row until it works.
+  - No instance may delete a row because it is done with it, since the others still need it. Delete rows by age, for example after an hour.
+  - Each poll reads the last minute or so again, because a transaction with a lower ID can commit after one with a higher ID. Clearing a tag twice is harmless.
+  - Prove it with two instances on real PostgreSQL and Redis: change an item while Redis is down, restart one instance, bring Redis back, and show that both return the new value.
+- **M1-32** A frozen Redis MUST NOT slow requests down for long. **Known gap:** when Redis accepts connections but doesn't answer, each request waits more than 5 seconds. Set `AsyncTimeout` to 500 ms, which brought a read down from 5.7 to 0.7 seconds in a test.
+- **M1-33** Redis MUST start empty after a restart: turn off persistence (`--save "" --appendonly no`). In Kubernetes, the Redis pod MUST have a liveness probe that runs `redis-cli ping`, so that a frozen Redis is restarted. The probes of the API MUST NOT check Redis. Explain why restarting an app can't fix something it depends on, and how such a probe takes down every instance at once.
 
 **Testing**
 - **M1-13** Database tests MUST use real PostgreSQL through Testcontainers. Remove the in-memory provider.

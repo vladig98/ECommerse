@@ -198,10 +198,10 @@ public abstract class CachedServiceTests<TDto> where TDto : class
     public async Task FailedWriteLeavesCacheAlone(string method)
     {
         await CacheOldValuesAsync();
-        SetupItem(ApiResponse<TDto>.Conflict("Changed by someone else"));
+        SetupItem(ApiResponse<TDto>.VersionMismatch("Changed by someone else"));
         SetupPage("New page");
 
-        AssertError(await WriteAsync(method), ErrorCodes.Conflict, "Changed by someone else");
+        AssertError(await WriteAsync(method), ErrorCodes.VersionMismatch, "Changed by someone else");
 
         AssertItem("Old item", await GetAsync());
         AssertPage("Old page", await GetAllAsync(1, 10));

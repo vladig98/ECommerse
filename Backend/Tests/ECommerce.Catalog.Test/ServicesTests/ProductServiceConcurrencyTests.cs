@@ -43,7 +43,7 @@ public sealed class ProductServiceConcurrencyTests(PostgresFixture postgres) : I
 
         // Either user can win, but never both
         ApiResponse<ProductDto> winner = Assert.Single(responses, x => x.Code == ErrorCodes.None);
-        Assert.Single(responses, x => x.Code == ErrorCodes.Conflict);
+        Assert.Single(responses, x => x.Code == ErrorCodes.VersionMismatch);
 
         // Everything comes from the winner. Nothing is mixed
         UpdateProductDto expected = winner == responses[0] ? first : second;

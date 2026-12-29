@@ -25,8 +25,9 @@ public static class ProductApis
                     "Creates a product together with its media and variants. The category and all attributes must already exist. " +
                     "The slug must be unique, and so must each SKU and GTIN across all products.")
                 .Returns<ProductDto>(StatusCodes.Status201Created, "The product was created. The `Location` header contains its URL.")
-                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidBody + " Also returned when a variant has the same attribute twice.")
-                .Returns<string>(StatusCodes.Status500InternalServerError, "A slug, SKU or GTIN already exists, the category or an attribute does not exist, a value is missing or too long, or an unexpected error occurred. The body contains a short message.")
+                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidBody + " Also returned when the category or an attribute does not exist, or when a variant has the same attribute twice.")
+                .Returns<string>(StatusCodes.Status409Conflict, ApiDocs.DuplicateProduct)
+                .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)
                 .AllowAnonymous();
 
             router.MapGet("/products/{id}", GetProductAsync)
@@ -49,10 +50,11 @@ public static class ProductApis
                     "To add a new one, set its ID to `00000000-0000-0000-0000-000000000000`. All other IDs must already belong to the product. " +
                     "Send the current version in `If-Match`. The update is rejected if the product changed since you read it.")
                 .Returns<ProductDto>(StatusCodes.Status200OK, "The updated product, with its new version.")
-                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidUpdate + " Also returned when a media or variant ID does not belong to the product or is sent twice, or when a variant has the same attribute twice.")
+                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidUpdate + " Also returned when a media or variant ID does not belong to the product or is sent twice, when the category or an attribute does not exist, or when a variant has the same attribute twice.")
                 .Returns<string>(StatusCodes.Status404NotFound, "No product has this ID.")
+                .Returns<string>(StatusCodes.Status409Conflict, ApiDocs.DuplicateProduct)
                 .Returns<string>(StatusCodes.Status412PreconditionFailed, ApiDocs.VersionMismatch)
-                .Returns<string>(StatusCodes.Status500InternalServerError, "A slug, SKU or GTIN already exists, the category or an attribute does not exist, a value is missing or too long, or an unexpected error occurred. The body contains a short message.")
+                .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)
                 .AllowAnonymous();
 
             router.MapDelete("/products/{id}", DeleteProductAsync)

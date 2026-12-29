@@ -105,27 +105,45 @@ public sealed class VariantAttributeServiceTests
     // The unique violation is what the database answers when another attribute has the same name and value.
     // VariantAttributeRepositoryTests checks that it really does
     [Theory]
-    [InlineData("create", PostgresErrorCodes.UniqueViolation, "combination might already exist")]
-    [InlineData("update", PostgresErrorCodes.UniqueViolation, "combination might already exist")]
-    [InlineData("create", PostgresErrorCodes.CheckViolation, "constraint was violated")]
-    [InlineData("update", PostgresErrorCodes.CheckViolation, "constraint was violated")]
-    [InlineData("delete", PostgresErrorCodes.ForeignKeyViolation, "assigned to one or more product variants")]
-    public async Task ConstraintViolationReturnsItsOwnError(string method, string sqlState, string error)
+    [InlineData("create", PostgresErrorCodes.UniqueViolation, ErrorCodes.Conflict, "already exists")]
+    [InlineData("create", PostgresErrorCodes.CheckViolation, ErrorCodes.BadRequest, "A value is not allowed")]
+    [InlineData("update", PostgresErrorCodes.UniqueViolation, ErrorCodes.Conflict, "already exists")]
+    [InlineData("update", PostgresErrorCodes.CheckViolation, ErrorCodes.BadRequest, "A value is not allowed")]
+    [InlineData("delete", PostgresErrorCodes.RestrictViolation, ErrorCodes.Conflict, "assigned to one or more product variants")]
+    [InlineData("delete", PostgresErrorCodes.ForeignKeyViolation, ErrorCodes.Conflict, "assigned to one or more product variants")]
+    public async Task ConstraintViolationReturnsItsOwnError(string method, string sqlState, ErrorCodes code, string error)
     {
         PostgresException violation = new("Secret table details", "ERROR", "ERROR", sqlState);
         SetupException(method, new DbUpdateException("Secret table details", violation));
 
-        AssertError(await RunAsync(method), ErrorCodes.Generic, error);
+        AssertError(await RunAsync(method), code, error);
+    }
+
+    // EF throws the same exception as for a broken constraint, but the client did nothing wrong
+    [Theory]
+    [InlineData("create")]
+    [InlineData("update")]
+    [InlineData("delete")]
+    public async Task DeadlockOrTimeoutWhileSavingReturnsGenericError(string method)
+    {
+        PostgresException deadlock = new("Secret table details", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected);
+
+        foreach (Exception cause in new Exception[] { deadlock, new NpgsqlException("Secret table details", new TimeoutException()) })
+        {
+            SetupException(method, new DbUpdateException("Secret table details", cause));
+
+            AssertError(await RunAsync(method), ErrorCodes.Generic, "unexpected error occurred");
+        }
     }
 
     [Theory]
     [InlineData("update")]
     [InlineData("delete")]
-    public async Task ConcurrencyConflictReturnsConflict(string method)
+    public async Task ConcurrencyConflictReturnsVersionMismatch(string method)
     {
         SetupException(method, new DbUpdateConcurrencyException("Secret table details"));
 
-        AssertError(await RunAsync(method), ErrorCodes.Conflict, "modified by another process");
+        AssertError(await RunAsync(method), ErrorCodes.VersionMismatch, "modified by another process");
     }
 
     // --- Missing ---

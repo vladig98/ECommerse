@@ -10,5 +10,7 @@ public enum ErrorCodes
 
     Generic = 3,
 
-    BadRequest = 4
+    BadRequest = 4,
+
+    VersionMismatch = 5
 }

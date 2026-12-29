@@ -19,10 +19,12 @@ public class ProductService(
 
             return ApiResponse<ProductDto>.Success(productDto);
         }
-        catch (DbUpdateException dbEx)
+        catch (DbUpdateException dbEx) when (dbEx.IsConstraintViolation)
         {
             _logger.Error(dbEx, "Database constraint violation while saving product '{ProductTitle}'. User: '{Username}'", dto.Title, username);
-            return ApiResponse<ProductDto>.Failure("A database constraint was violated (e.g., duplicate attribute or SKU). Please check your data and try again.");
+            return dbEx.ToResponse<ProductDto>(
+                duplicateError: "The slug, a SKU or a GTIN is already in use.",
+                missingError: "The category or an attribute does not exist.");
         }
         catch (Exception ex)
         {
@@ -51,12 +53,12 @@ public class ProductService(
         catch (DbUpdateConcurrencyException conflict)
         {
             _logger.Error(conflict, "Concurrency error while deleting product '{ProductId}'. User: '{Username}'", id, username);
-            return ApiResponse<ProductDto>.Conflict("The product has been modified by another process. Please refresh and try again.");
+            return ApiResponse<ProductDto>.VersionMismatch("The product has been modified by another process. Please refresh and try again.");
         }
-        catch (DbUpdateException dbEx)
+        catch (DbUpdateException dbEx) when (dbEx.IsStillInUse)
         {
             _logger.Error(dbEx, "Database constraint violation while deleting product '{ProductId}'. User: '{Username}'", id, username);
-            return ApiResponse<ProductDto>.Failure("This product cannot be deleted because it is currently referenced by other records in the system.");
+            return ApiResponse<ProductDto>.Conflict("This product cannot be deleted because it is currently referenced by other records in the system.");
         }
         catch (Exception ex)
         {
@@ -149,12 +151,14 @@ public class ProductService(
         catch (DbUpdateConcurrencyException conflict)
         {
             _logger.Error(conflict, "Concurrency update error while saving product '{ProductId}'. User: '{Username}'", id, username);
-            return ApiResponse<ProductDto>.Conflict("The entity has been modified by another process. Please try again.");
+            return ApiResponse<ProductDto>.VersionMismatch("The entity has been modified by another process. Please try again.");
         }
-        catch (DbUpdateException dbEx)
+        catch (DbUpdateException dbEx) when (dbEx.IsConstraintViolation)
         {
             _logger.Error(dbEx, "Database constraint violation while saving product '{ProductId}'. User: '{Username}'", id, username);
-            return ApiResponse<ProductDto>.Failure("A database constraint was violated. Please check your data and try again.");
+            return dbEx.ToResponse<ProductDto>(
+                duplicateError: "The slug, a SKU or a GTIN is already in use.",
+                missingError: "The category or an attribute does not exist.");
         }
         catch (Exception ex)
         {

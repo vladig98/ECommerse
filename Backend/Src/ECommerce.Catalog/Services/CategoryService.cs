@@ -18,10 +18,12 @@ public class CategoryService(
 
             return ApiResponse<CategoryDto>.Success(categoryDto);
         }
-        catch (DbUpdateException dbEx)
+        catch (DbUpdateException dbEx) when (dbEx.IsConstraintViolation)
         {
             _logger.Error(dbEx, "Database constraint violation while saving category '{CategoryName}'. User: '{Username}'", dto.Name, username);
-            return ApiResponse<CategoryDto>.Failure("A database constraint was violated (e.g., duplicate category name or slug). Please check your data and try again.");
+            return dbEx.ToResponse<CategoryDto>(
+                duplicateError: "The slug is already in use.",
+                missingError: "The parent category does not exist.");
         }
         catch (Exception ex)
         {
@@ -39,7 +41,7 @@ public class CategoryService(
             if (isInUse)
             {
                 _logger.Warning("Delete aborted: Category '{CategoryId}' is a parent of another category or has products in it. User: '{Username}'.", id, username);
-                return ApiResponse<CategoryDto>.BadRequest("The category cannot be deleted because it still has subcategories or products.");
+                return ApiResponse<CategoryDto>.Conflict("The category cannot be deleted because it still has subcategories or products.");
             }
 
             if (category is null)
@@ -57,12 +59,12 @@ public class CategoryService(
         catch (DbUpdateConcurrencyException conflict)
         {
             _logger.Error(conflict, "Concurrency error while deleting category '{CategoryId}'. User: '{Username}'", id, username);
-            return ApiResponse<CategoryDto>.Conflict("The category has been modified by another process. Please refresh and try again.");
+            return ApiResponse<CategoryDto>.VersionMismatch("The category has been modified by another process. Please refresh and try again.");
         }
-        catch (DbUpdateException dbEx)
+        catch (DbUpdateException dbEx) when (dbEx.IsStillInUse)
         {
             _logger.Error(dbEx, "Database constraint violation while deleting category '{CategoryId}'. User: '{Username}'", id, username);
-            return ApiResponse<CategoryDto>.Failure("This category cannot be deleted because it is currently referenced by other records in the system.");
+            return ApiResponse<CategoryDto>.Conflict("This category cannot be deleted because it is currently referenced by other records in the system.");
         }
         catch (Exception ex)
         {
@@ -155,12 +157,14 @@ public class CategoryService(
         catch (DbUpdateConcurrencyException conflict)
         {
             _logger.Error(conflict, "Concurrency update error while saving category '{CategoryId}'. User: '{Username}'", id, username);
-            return ApiResponse<CategoryDto>.Conflict("The entity has been modified by another process. Please try again.");
+            return ApiResponse<CategoryDto>.VersionMismatch("The entity has been modified by another process. Please try again.");
         }
-        catch (DbUpdateException dbEx)
+        catch (DbUpdateException dbEx) when (dbEx.IsConstraintViolation)
         {
             _logger.Error(dbEx, "Database constraint violation while saving category '{CategoryId}'. User: '{Username}'", id, username);
-            return ApiResponse<CategoryDto>.Failure("A database constraint was violated. Please check your data and try again.");
+            return dbEx.ToResponse<CategoryDto>(
+                duplicateError: "The slug is already in use.",
+                missingError: "The parent category does not exist.");
         }
         catch (Exception ex)
         {

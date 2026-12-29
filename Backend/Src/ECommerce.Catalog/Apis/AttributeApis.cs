@@ -25,7 +25,8 @@ public static class AttributeApis
                     "Each name and value pair must be unique. Upper and lower case are treated as the same in the name, but not in the value.")
                 .Returns<VariantAttributeDto>(StatusCodes.Status201Created, "The attribute was created. The `Location` header contains its URL.")
                 .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidBody)
-                .Returns<string>(StatusCodes.Status500InternalServerError, "The name and value pair already exists, a value is missing or too long, or an unexpected error occurred. The body contains a short message.")
+                .Returns<string>(StatusCodes.Status409Conflict, ApiDocs.DuplicateAttribute)
+                .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)
                 .AllowAnonymous();
 
             router.MapGet("/attributes/{id}", GetAttributeAsync)
@@ -49,8 +50,9 @@ public static class AttributeApis
                 .Returns<VariantAttributeDto>(StatusCodes.Status200OK, "The updated attribute, with its new version.")
                 .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidUpdate)
                 .Returns<string>(StatusCodes.Status404NotFound, "No attribute has this ID.")
+                .Returns<string>(StatusCodes.Status409Conflict, ApiDocs.DuplicateAttribute)
                 .Returns<string>(StatusCodes.Status412PreconditionFailed, ApiDocs.VersionMismatch)
-                .Returns<string>(StatusCodes.Status500InternalServerError, "The name and value pair already exists, a value is missing or too long, or an unexpected error occurred. The body contains a short message.")
+                .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)
                 .AllowAnonymous();
 
             router.MapDelete("/attributes/{id}", DeleteAttributeAsync)
@@ -63,8 +65,9 @@ public static class AttributeApis
                 .Returns<VariantAttributeDto>(StatusCodes.Status200OK, "The attribute was deleted. The body contains its last state.")
                 .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidDelete)
                 .Returns<string>(StatusCodes.Status404NotFound, "No attribute has this ID.")
+                .Returns<string>(StatusCodes.Status409Conflict, "The attribute is used by a product variant.")
                 .Returns<string>(StatusCodes.Status412PreconditionFailed, ApiDocs.VersionMismatch)
-                .Returns<string>(StatusCodes.Status500InternalServerError, "The attribute is used by a product variant, or an unexpected error occurred. The body contains a short message.")
+                .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)
                 .AllowAnonymous();
 
             return router;
