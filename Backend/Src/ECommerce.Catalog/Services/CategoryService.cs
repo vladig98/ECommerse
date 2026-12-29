@@ -34,7 +34,14 @@ public class CategoryService(
     {
         try
         {
-            Category? category = await categoryRepository.DeleteAsync(id, version, token);
+            (Category? category, bool isInUse) = await categoryRepository.DeleteAsync(id, version, token);
+
+            if (isInUse)
+            {
+                _logger.Warning("Delete aborted: Category '{CategoryId}' is a parent of another category or has products in it. User: '{Username}'.", id, username);
+                return ApiResponse<CategoryDto>.BadRequest("The category cannot be deleted because it still has subcategories or products.");
+            }
+
             if (category is null)
             {
                 _logger.Warning("Delete aborted: Category '{CategoryId}' was not found. User: '{Username}'.", id, username);

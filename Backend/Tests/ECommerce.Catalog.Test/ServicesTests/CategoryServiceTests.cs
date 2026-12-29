@@ -82,7 +82,7 @@ public class CategoryServiceTests
         Category deletedCategory = new() { Id = id, Name = "Laptops", Slug = "laptops" };
 
         _repositoryMock.Setup(x => x.DeleteAsync(id, version, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(deletedCategory);
+            .ReturnsAsync((deletedCategory, false));
 
         // Act
         ApiResponse<CategoryDto> response = await _service.DeleteAsync("testuser", id, version, CancellationToken.None);
@@ -98,7 +98,7 @@ public class CategoryServiceTests
     {
         // Arrange
         _repositoryMock.Setup(x => x.DeleteAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Category?)null);
+            .ReturnsAsync((null, false));
 
         // Act
         ApiResponse<CategoryDto> response = await _service.DeleteAsync("testuser", Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None);
@@ -106,6 +106,21 @@ public class CategoryServiceTests
         // Assert
         Assert.Equal(ErrorCodes.NotFound, response.Code);
         Assert.Contains("could not be found", response.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DeleteAsyncReturnsBadRequestWhenCategoryIsInUse()
+    {
+        // Arrange
+        _repositoryMock.Setup(x => x.DeleteAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((null, true));
+
+        // Act
+        ApiResponse<CategoryDto> response = await _service.DeleteAsync("testuser", Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None);
+
+        // Assert
+        Assert.Equal(ErrorCodes.BadRequest, response.Code);
+        Assert.Contains("still has subcategories or products", response.Error, StringComparison.Ordinal);
     }
 
     [Fact]

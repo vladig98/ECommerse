@@ -19,13 +19,20 @@ public class CategoryRepository(
         return createdCategory!;
     }
 
-    public async Task<Category?> DeleteAsync(Guid id, Guid version, CancellationToken token)
+    public async Task<(Category? Category, bool IsInUse)> DeleteAsync(Guid id, Guid version, CancellationToken token)
     {
         Category? category = await GetAsync(id, token);
         if (category is null)
         {
             _logger.Debug("Category '{CategoryId}' not found during DELETE.", id);
-            return category;
+            return (category, false);
+        }
+
+        if (await dbContext.Categories.AnyAsync(x => x.ParentCategoryId == id, token) ||
+            await dbContext.Products.AnyAsync(x => x.CategoryId == id, token))
+        {
+            _logger.Debug("Category '{CategoryId}' still has subcategories or products, skipping DELETE.", id);
+            return (null, true);
         }
 
         _logger.Debug("Executing DELETE for Category '{CategoryId}' in database.", id);
@@ -35,7 +42,7 @@ public class CategoryRepository(
 
         await dbContext.SaveChangesAsync(token);
 
-        return category;
+        return (category, false);
     }
 
     public async Task<PagedResult<Category>> GetAllAsync(int pageNumber = 1, int itemsPerPage = 100, CancellationToken token = default)

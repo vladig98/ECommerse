@@ -83,9 +83,10 @@ public class CategoryRepositoryTests : IDisposable
         _dbContext.ChangeTracker.Clear();
 
         // Act
-        Category? deleted = await _categoryRepository.DeleteAsync(id, version, CancellationToken.None);
+        (Category? deleted, bool isInUse) = await _categoryRepository.DeleteAsync(id, version, CancellationToken.None);
 
         // Assert
+        Assert.False(isInUse);
         Assert.NotNull(deleted);
         Assert.Equal(0, _dbContext.Categories.Count());
 
@@ -233,10 +234,58 @@ public class CategoryRepositoryTests : IDisposable
         (_, Category child, Category grandchild) = await SeedTreeAsync();
 
         // Act
-        Category? deleted = await _categoryRepository.DeleteAsync(grandchild.Id, grandchild.Version, CancellationToken.None);
+        (Category? deleted, _) = await _categoryRepository.DeleteAsync(grandchild.Id, grandchild.Version, CancellationToken.None);
 
         // Assert
         Assert.Equal(child.Id, deleted?.ParentCategory?.Id);
+    }
+
+    [Fact]
+    public async Task DeleteAsyncKeepsCategoryWithSubcategories()
+    {
+        // Arrange
+        (_, Category child, Category grandchild) = await SeedTreeAsync();
+
+        // Act
+        (Category? deleted, bool isInUse) = await _categoryRepository.DeleteAsync(child.Id, child.Version, CancellationToken.None);
+
+        // Assert
+        Assert.True(isInUse);
+        Assert.Null(deleted);
+
+        Category stored = await _dbContext.Categories.AsNoTracking().SingleAsync(x => x.Id == grandchild.Id, CancellationToken.None);
+        Assert.Equal(3, await _dbContext.Categories.CountAsync(CancellationToken.None));
+        Assert.Equal(child.Id, stored.ParentCategoryId);
+    }
+
+    [Fact]
+    public async Task DeleteAsyncKeepsCategoryWithProducts()
+    {
+        // Arrange
+        (_, _, Category grandchild) = await SeedTreeAsync();
+
+        _dbContext.Products.Add(new Product { Title = "Laptop", Slug = "laptop", CategoryId = grandchild.Id });
+        await _dbContext.SaveChangesAsync(CancellationToken.None);
+        _dbContext.ChangeTracker.Clear();
+
+        // Act
+        (Category? deleted, bool isInUse) = await _categoryRepository.DeleteAsync(grandchild.Id, grandchild.Version, CancellationToken.None);
+
+        // Assert
+        Assert.True(isInUse);
+        Assert.Null(deleted);
+        Assert.True(await _dbContext.Categories.AnyAsync(x => x.Id == grandchild.Id, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task DeleteAsyncReturnsNotInUseWhenEntityMissing()
+    {
+        // Act
+        (Category? deleted, bool isInUse) = await _categoryRepository.DeleteAsync(Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None);
+
+        // Assert
+        Assert.False(isInUse);
+        Assert.Null(deleted);
     }
 
     [Fact]

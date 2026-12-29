@@ -63,10 +63,10 @@ public static class CategoryApis
                     "Permanently deletes a category. A category that has products or subcategories cannot be deleted. " +
                     "Send the current version in `If-Match`.")
                 .Returns<CategoryDto>(StatusCodes.Status200OK, "The category was deleted. The body contains its last state.")
-                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidDelete)
+                .Returns(StatusCodes.Status400BadRequest, ApiDocs.InvalidDelete + " Also returned when the category still has products or subcategories.")
                 .Returns<string>(StatusCodes.Status404NotFound, "No category has this ID.")
                 .Returns<string>(StatusCodes.Status412PreconditionFailed, ApiDocs.VersionMismatch)
-                .Returns<string>(StatusCodes.Status500InternalServerError, "The category still has products or subcategories, or an unexpected error occurred. The body contains a short message.")
+                .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)
                 .AllowAnonymous();
 
             return router;
