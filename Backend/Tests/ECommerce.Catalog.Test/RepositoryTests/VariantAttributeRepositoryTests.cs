@@ -1,162 +1,188 @@
 ﻿namespace ECommerce.Catalog.Test.RepositoryTests;
 
-public sealed class VariantAttributeRepositoryTests : IDisposable
+[Collection<PostgresCollection>]
+public sealed class VariantAttributeRepositoryTests(PostgresFixture postgres) : IAsyncLifetime
 {
-    private readonly MainDbContext _dbContext;
-    private readonly Mock<ILogger> _loggerMock;
-    private readonly VariantAttributeRepository _repository;
+    private const string UniqueNameAndValue = "IX_VariantAttributes_Name_Value";
 
-    public VariantAttributeRepositoryTests()
+    private readonly VariantAttributeModel _red = new() { Name = "Color", Value = "Red" };
+    private readonly VariantAttributeModel _blue = new() { Name = "Color", Value = "Blue" };
+
+    private MainDbContext _dbContext = null!;
+    private VariantAttributeRepository _repository = null!;
+
+    public async ValueTask InitializeAsync()
     {
-        DbContextOptions<MainDbContext> options = new DbContextOptionsBuilder<MainDbContext>()
-            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
-            .Options;
+        Mock<ILogger> logger = new();
+        logger.Setup(x => x.ForContext<VariantAttributeRepository>()).Returns(logger.Object);
 
-        _dbContext = new MainDbContext(options);
-        _loggerMock = new Mock<ILogger>();
-        _loggerMock.Setup(x => x.ForContext<VariantAttributeRepository>()).Returns(_loggerMock.Object);
-        _repository = new VariantAttributeRepository(_dbContext, _loggerMock.Object);
+        _dbContext = await postgres.CreateEmptyDatabaseAsync();
+        _repository = new VariantAttributeRepository(_dbContext, logger.Object);
+
+        // Saved one by one, so that Blue is the newest
+        await SaveAsync(_red);
+        await SaveAsync(_blue);
     }
 
-    public void Dispose() => _dbContext.Dispose();
+    public ValueTask DisposeAsync() => _dbContext.DisposeAsync();
+
+    // --- One happy flow per method ---
 
     [Fact]
-    public async Task TestAddAsyncSuccessfullyInsertsAttribute()
+    public async Task AddAsyncSavesAttribute()
     {
-        // Arrange
-        Guid id = Guid.NewGuid();
-        VariantAttributeModel attr = new() { Id = id, Name = "Color", Value = "Red" };
+        // The same value is fine under another name
+        await _repository.AddAsync(new VariantAttributeModel { Name = "Cable color", Value = "Red" }, CancellationToken.None);
 
-        // Act
-        VariantAttributeModel created = await _repository.AddAsync(attr, CancellationToken.None);
-
-        // Assert
-        Assert.NotNull(created);
-        Assert.Equal(id, created.Id);
-        Assert.Equal("Color", created.Name);
-        Assert.Equal("Red", created.Value);
-        Assert.Equal(1, _dbContext.VariantAttributes.Count());
+        Assert.Equal(["Cable color: Red", "Color: Blue", "Color: Red"], await GetStoredAsync());
     }
 
     [Fact]
-    public async Task TestDeleteAsyncSuccessfullyRemovesAttribute()
+    public async Task GetAsyncReturnsAttribute()
     {
-        // Arrange
-        Guid id = Guid.NewGuid();
-        Guid version = Guid.NewGuid();
-        VariantAttributeModel attr = new() { Id = id, Name = "Color", Value = "Red", Version = version };
+        VariantAttributeModel? attribute = await _repository.GetAsync(_red.Id, CancellationToken.None);
 
-        _dbContext.VariantAttributes.Add(attr);
+        Assert.Equal(("Color", "Red"), (attribute?.Name, attribute?.Value));
+    }
+
+    [Fact]
+    public async Task GetAllAsyncReturnsPage()
+    {
+        PagedResult<VariantAttributeModel> page = await _repository.GetAllAsync(2, 1, CancellationToken.None);
+
+        // Newest first
+        Assert.Equal("Red", Assert.Single(page.Items).Value);
+        Assert.Equal((2, 2), (page.TotalCount, page.TotalPages));
+    }
+
+    [Fact]
+    public async Task UpdateAsyncSavesChanges()
+    {
+        VariantAttributeModel attribute = (await _repository.GetAsync(_red.Id, CancellationToken.None))!;
+        attribute.Value = "Green";
+
+        await _repository.UpdateAsync(attribute, _red.Version, CancellationToken.None);
+
+        Assert.Equal(["Color: Blue", "Color: Green"], await GetStoredAsync());
+    }
+
+    [Fact]
+    public async Task DeleteAsyncRemovesAttribute()
+    {
+        VariantAttributeModel? deleted = await _repository.DeleteAsync(_red.Id, _red.Version, CancellationToken.None);
+
+        Assert.Equal("Red", deleted?.Value);
+        Assert.Equal(["Color: Blue"], await GetStoredAsync());
+    }
+
+    // --- Name and value ---
+
+    [Theory]
+    [InlineData("Color")]
+    [InlineData("COLOR")] // Names ignore upper and lower case
+    public async Task AddAsyncFailsWhenNameAndValueExist(string name)
+    {
+        await PostgresFixture.AssertRejectedAsync(UniqueNameAndValue, () =>
+            _repository.AddAsync(new VariantAttributeModel { Name = name, Value = "Red" }, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task UpdateAsyncFailsWhenNameAndValueExist()
+    {
+        VariantAttributeModel attribute = (await _repository.GetAsync(_blue.Id, CancellationToken.None))!;
+        attribute.Value = "Red";
+
+        await PostgresFixture.AssertRejectedAsync(UniqueNameAndValue, () =>
+            _repository.UpdateAsync(attribute, _blue.Version, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("Color")]
+    [InlineData("COLOR")]
+    public async Task UpdateAsyncAcceptsItsOwnNameAndValue(string name)
+    {
+        VariantAttributeModel attribute = (await _repository.GetAsync(_red.Id, CancellationToken.None))!;
+        attribute.Update(new UpdateVariantAttributeDto(name, "Red"));
+
+        await _repository.UpdateAsync(attribute, _red.Version, CancellationToken.None);
+
+        Assert.Contains($"{name}: Red", await GetStoredAsync());
+    }
+
+    // --- Version ---
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpdateAsyncFailsWhenVersionIsMissingOrOutdated(bool isMissing)
+    {
+        await ChangeAsSomeoneElseAsync();
+        VariantAttributeModel attribute = (await _repository.GetAsync(_red.Id, CancellationToken.None))!;
+        attribute.Value = "My change";
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            _repository.UpdateAsync(attribute, isMissing ? Guid.Empty : _red.Version, CancellationToken.None));
+
+        Assert.Equal(["Color: Blue", "Color: Their change"], await GetStoredAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteAsyncFailsWhenVersionIsMissingOrOutdated(bool isMissing)
+    {
+        await ChangeAsSomeoneElseAsync();
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            _repository.DeleteAsync(_red.Id, isMissing ? Guid.Empty : _red.Version, CancellationToken.None));
+
+        Assert.Equal(["Color: Blue", "Color: Their change"], await GetStoredAsync());
+    }
+
+    // --- In use or missing ---
+
+    [Fact]
+    public async Task DeleteAsyncFailsWhenVariantUsesAttribute()
+    {
+        Category category = new() { Name = "Laptops", Slug = "laptops" };
+        ProductVariant variant = new() { Sku = "SKU-1", BasePrice = 1, VariantAttributes = [new() { AttributeId = _red.Id }] };
+        await SaveAsync(category);
+        await SaveAsync(new Product { Title = "Laptop", Slug = "laptop", CategoryId = category.Id, Variants = [variant] });
+
+        await PostgresFixture.AssertRejectedAsync("FK_ProductVariantAttributes_VariantAttributes_AttributeId", () =>
+            _repository.DeleteAsync(_red.Id, _red.Version, CancellationToken.None));
+
+        Assert.Equal(["Color: Blue", "Color: Red"], await GetStoredAsync());
+    }
+
+    [Fact]
+    public async Task MissingAttributeIsNotFound()
+    {
+        Assert.Null(await _repository.GetAsync(Guid.NewGuid(), CancellationToken.None));
+        Assert.Null(await _repository.DeleteAsync(Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None));
+    }
+
+    // --- Helpers ---
+
+    private async Task SaveAsync(BaseModel entity)
+    {
+        _dbContext.Add(entity);
         await _dbContext.SaveChangesAsync(CancellationToken.None);
         _dbContext.ChangeTracker.Clear();
-
-        // Act
-        VariantAttributeModel? deleted = await _repository.DeleteAsync(id, version, CancellationToken.None);
-
-        // Assert
-        Assert.NotNull(deleted);
-        Assert.Equal(id, deleted.Id);
-        Assert.Equal(0, _dbContext.VariantAttributes.Count());
     }
 
-    [Fact]
-    public async Task TestDeleteAsyncReturnsNullIfNotFound()
+    private async Task ChangeAsSomeoneElseAsync()
     {
-        // Arrange
-        Guid nonExistentId = Guid.NewGuid();
-
-        // Act
-        VariantAttributeModel? deleted = await _repository.DeleteAsync(nonExistentId, Guid.NewGuid(), CancellationToken.None);
-
-        // Assert
-        Assert.Null(deleted);
-        Assert.Equal(0, _dbContext.VariantAttributes.Count());
+        await using MainDbContext dbContext = postgres.CreateContext();
+        VariantAttributeModel attribute = await dbContext.VariantAttributes.SingleAsync(x => x.Id == _red.Id, CancellationToken.None);
+        attribute.Value = "Their change";
+        await dbContext.SaveChangesAsync(CancellationToken.None);
     }
 
-    [Fact]
-    public async Task TestUpdateAsyncForcesModifiedStateAndSaves()
+    private async Task<List<string>> GetStoredAsync()
     {
-        // Arrange
-        Guid id = Guid.NewGuid();
-        Guid version = Guid.NewGuid();
-        VariantAttributeModel attr = new() { Id = id, Name = "Color", Value = "Old", Version = version };
+        List<VariantAttributeModel> attributes = await _dbContext.VariantAttributes.AsNoTracking().ToListAsync(CancellationToken.None);
 
-        _dbContext.VariantAttributes.Add(attr);
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-        _dbContext.ChangeTracker.Clear();
-
-        // Simulate fetching and mutating in the service
-        VariantAttributeModel tracked = (await _repository.GetAsync(id, CancellationToken.None))!;
-        tracked.Value = "New";
-
-        // Act - No assignment, just await
-        await _repository.UpdateAsync(tracked, version, CancellationToken.None);
-
-        // Assert - Assert against the tracked reference
-        Assert.Equal("New", tracked.Value);
-
-        VariantAttributeModel? dbRecord = await _dbContext.VariantAttributes.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, CancellationToken.None);
-        Assert.NotNull(dbRecord);
-        Assert.Equal("New", dbRecord.Value);
-
-        // VariantAttributeRepositoryTests logger verification
-        _loggerMock.Verify(
-            x => x.Debug(It.Is<string>(s => s.Contains("Executing UPDATE")), It.IsAny<Guid>()),
-            Times.Once);
-    }
-
-    [Fact]
-    public async Task TestGetAsyncReturnsAttribute()
-    {
-        // Arrange
-        Guid id = Guid.NewGuid();
-        _dbContext.VariantAttributes.Add(new VariantAttributeModel { Id = id, Name = "Size", Value = "XL" });
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-        _dbContext.ChangeTracker.Clear();
-
-        // Act
-        VariantAttributeModel? result = await _repository.GetAsync(id, CancellationToken.None);
-
-        // Assert
-        Assert.NotNull(result);
-        Assert.Equal(id, result.Id);
-        Assert.Equal("Size", result.Name);
-        Assert.Equal("XL", result.Value);
-    }
-
-    [Fact]
-    public async Task TestGetAsyncReturnsNullIfNotFound()
-    {
-        // Arrange
-        Guid nonExistentId = Guid.NewGuid();
-
-        // Act
-        VariantAttributeModel? result = await _repository.GetAsync(nonExistentId, CancellationToken.None);
-
-        // Assert
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public async Task TestGetAllAsyncReturnsPaginatedResults()
-    {
-        // Arrange
-        for (int i = 0; i < 15; i++)
-        {
-            _dbContext.VariantAttributes.Add(new VariantAttributeModel { Id = Guid.NewGuid(), Name = $"Attr {i}", Value = $"Val {i}" });
-        }
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-        _dbContext.ChangeTracker.Clear();
-
-        // Act: Get page 2, 10 items per page
-        PagedResult<VariantAttributeModel> result = await _repository.GetAllAsync(pageNumber: 2, itemsPerPage: 10, CancellationToken.None);
-
-        // Assert
-        Assert.Equal(15, result.TotalCount);
-        Assert.Equal(2, result.PageNumber);
-        Assert.Equal(10, result.ItemsPerPage);
-        Assert.Equal(2, result.TotalPages);
-        Assert.Equal(5, result.Items.Count); // Page 2 should have the remaining 5 items
-        Assert.Empty(_dbContext.ChangeTracker.Entries());
+        return [.. attributes.Select(x => $"{x.Name}: {x.Value}").Order(StringComparer.Ordinal)];
     }
 }

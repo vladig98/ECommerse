@@ -16,7 +16,7 @@ partial class MainDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228201221_GivingMaxLengthToCitextColumn";
+    public override string LastMigrationId => "20261229173320_AddingPriceOrderAndUrlChecks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -271,7 +271,12 @@ partial class MainDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("ProductVariantId");
 
-                b.ToTable("ProductMedia");
+                b.ToTable("ProductMedia", t =>
+                    {
+                        t.HasCheckConstraint("CK_ProductMedia_DisplayOrder", "\"DisplayOrder\" >= 0");
+
+                        t.HasCheckConstraint("CK_ProductMedia_Url", "\"Url\" ~* '^https?://[^\\s/?#]+([/?#]\\S*)?$'");
+                    });
             });
 
         modelBuilder.Entity("ECommerce.Catalog.Models.ProductVariant", b =>
@@ -319,7 +324,10 @@ partial class MainDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Sku")
                     .IsUnique();
 
-                b.ToTable("ProductVariants");
+                b.ToTable("ProductVariants", t =>
+                    {
+                        t.HasCheckConstraint("CK_ProductVariants_BasePrice", "\"BasePrice\" BETWEEN 0.01 AND 1000000");
+                    });
             });
 
         modelBuilder.Entity("ECommerce.Catalog.Models.ProductVariantAttributeModel", b =>

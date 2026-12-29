@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore.Infrastructure;
+﻿using ECommerce.Catalog.Attributes;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using System.ComponentModel.DataAnnotations;
 
 namespace ECommerce.Catalog.Test;
@@ -41,7 +42,7 @@ public sealed class BusinessRulesTests
     private static readonly string[] ValidUrls =
         ["https://cdn.example.com/laptop.jpg", "http://example.com", "https://example.com:8080/a.png?size=large"];
     private static readonly string[] InvalidUrls =
-        ["laptop.jpg", "/images/laptop.jpg", "www.example.com/a.jpg", "https://", "https://not a url", "ftp://example.com/a.jpg", "javascript:alert(1)"];
+        ["laptop.jpg", "/images/laptop.jpg", "www.example.com/a.jpg", "https://", "https://not a url", "https:example.com", "https://example.com/a b.jpg", "https://example.com/a.jpg\n", "ftp://example.com/a.jpg", "javascript:alert(1)"];
 
     // --- What the DTOs are told to validate ---
 

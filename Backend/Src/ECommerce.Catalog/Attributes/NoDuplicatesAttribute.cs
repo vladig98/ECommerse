@@ -1,4 +1,4 @@
-﻿namespace ECommerce.Catalog.Helpers;
+﻿namespace ECommerce.Catalog.Attributes;
 
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]
 public sealed class NoDuplicatesAttribute() : ValidationAttribute("The {0} field must not contain the same ID twice.")

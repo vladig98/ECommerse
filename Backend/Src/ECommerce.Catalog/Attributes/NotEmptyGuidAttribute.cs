@@ -1,4 +1,4 @@
-﻿namespace ECommerce.Catalog.Helpers;
+﻿namespace ECommerce.Catalog.Attributes;
 
 // [Required] only rejects null, so it accepts an all-zero Guid
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]

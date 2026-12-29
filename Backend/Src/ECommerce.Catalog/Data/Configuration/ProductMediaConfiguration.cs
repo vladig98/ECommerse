@@ -6,7 +6,17 @@ public class ProductMediaConfiguration : BaseModelConfiguration<ProductMedia>
     {
         base.Configure(builder);
 
-        builder.ToTable("ProductMedia");
+        builder.ToTable("ProductMedia", t =>
+        {
+            t.HasCheckConstraint(
+                "CK_ProductMedia_DisplayOrder",
+                $"\"{nameof(ProductMedia.DisplayOrder)}\" >= {Constants.ProductMediaMinDisplayOrder}");
+
+            // ~* matches a pattern and ignores upper and lower case
+            t.HasCheckConstraint(
+                "CK_ProductMedia_Url",
+                $"\"{nameof(ProductMedia.Url)}\" ~* '{Constants.WebUrlPattern}'");
+        });
 
         builder.Property(pm => pm.Url)
             .HasMaxLength(Constants.ProductMediaUrlMaxLength)

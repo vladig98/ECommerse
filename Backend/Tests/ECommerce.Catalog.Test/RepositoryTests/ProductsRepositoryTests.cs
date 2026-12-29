@@ -1,398 +1,485 @@
 ﻿namespace ECommerce.Catalog.Test.RepositoryTests;
 
-public sealed class ProductsRepositoryTests : IDisposable
+[Collection<PostgresCollection>]
+public sealed class ProductsRepositoryTests(PostgresFixture postgres) : IAsyncLifetime
 {
-    private readonly MainDbContext _dbContext;
-    private readonly Mock<ILogger> _loggerMock;
-    private readonly ProductsRepository _productsRepository;
+    private const decimal MinPrice = 0.01m;
+    private const decimal MaxPrice = 1_000_000m;
 
-    public ProductsRepositoryTests()
+    private readonly Category _laptops = new() { Name = "Laptops", Slug = "laptops" };
+    private readonly Category _phones = new() { Name = "Phones", Slug = "phones" };
+    private readonly VariantAttributeModel _red = new() { Name = "Color", Value = "Red" };
+    private readonly VariantAttributeModel _blue = new() { Name = "Color", Value = "Blue" };
+
+    private MainDbContext _dbContext = null!;
+    private ProductsRepository _repository = null!;
+
+    // Has a photo, and a variant with its own photo and an attribute
+    private Product _laptop = null!;
+
+    public async ValueTask InitializeAsync()
     {
-        DbContextOptions<MainDbContext> options = new DbContextOptionsBuilder<MainDbContext>()
-            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
-            .Options;
+        _dbContext = await postgres.CreateEmptyDatabaseAsync();
+        _repository = CreateRepository(_dbContext);
 
-        _dbContext = new MainDbContext(options);
-        _loggerMock = new Mock<ILogger>();
-        _loggerMock.Setup(x => x.ForContext<ProductsRepository>()).Returns(_loggerMock.Object);
-        _productsRepository = new ProductsRepository(_dbContext, _loggerMock.Object);
-    }
-
-    public void Dispose() => _dbContext.Dispose();
-
-    [Fact]
-    public async Task TestAddAsyncSuccessfullyInsertsProduct()
-    {
-        // Arrange
-        Guid categoryId = Guid.NewGuid();
-        _dbContext.Categories.Add(new Category { Id = categoryId, Name = "Test Category", Slug = "test-category" });
+        _dbContext.AddRange(_laptops, _phones, _red, _blue);
         await _dbContext.SaveChangesAsync(CancellationToken.None);
 
-        Guid id = Guid.NewGuid();
-        Product product = new() { Id = id, Title = "Gaming Laptop", Slug = "gaming-laptop", CategoryId = categoryId };
-
-        // Act
-        Product created = await _productsRepository.AddAsync(product, CancellationToken.None);
-
-        // Assert
-        Assert.NotNull(created);
-        Assert.Equal(id, created.Id);
-        Assert.Equal("Gaming Laptop", created.Title);
-        Assert.Equal(1, _dbContext.Products.Count());
-    }
-
-    [Fact]
-    public async Task TestDeleteAsyncSuccessfullyRemovesProduct()
-    {
-        // Arrange
-        Guid id = Guid.NewGuid();
-        Guid version = Guid.NewGuid();
-        Guid categoryId = Guid.NewGuid();
-
-        _dbContext.Categories.Add(new Category { Id = categoryId, Name = "Test Category", Slug = "test-category" });
-        Product product = new() { Id = id, Title = "Laptop", Slug = "laptop", CategoryId = categoryId, Version = version };
-
-        _dbContext.Products.Add(product);
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
+        _laptop = CreateProduct("laptop", [Photo("laptop")], [Variant("SKU-1", 10, [Photo("variant")], [_red.Id])]);
+        await _repository.AddAsync(_laptop, CancellationToken.None);
+        await _repository.AddAsync(CreateProduct("phone", [], [Variant("SKU-2")]), CancellationToken.None);
         _dbContext.ChangeTracker.Clear();
-
-        // Act
-        Product? deleted = await _productsRepository.DeleteAsync(id, version, CancellationToken.None);
-
-        // Assert
-        Assert.NotNull(deleted);
-        Assert.Equal(id, deleted.Id);
-        Assert.Equal(0, _dbContext.Products.Count());
     }
 
-    [Fact]
-    public async Task TestDeleteAsyncReturnsNullIfNotFound()
-    {
-        // Arrange
-        Guid nonExistentId = Guid.NewGuid();
+    public ValueTask DisposeAsync() => _dbContext.DisposeAsync();
 
-        // Act
-        Product? deleted = await _productsRepository.DeleteAsync(nonExistentId, Guid.NewGuid(), CancellationToken.None);
-
-        // Assert
-        Assert.Null(deleted);
-        Assert.Equal(0, _dbContext.Products.Count());
-    }
+    // --- One happy flow per method ---
 
     [Fact]
-    public async Task TestUpdateAsyncForcesModifiedStateAndSaves()
+    public async Task AddAsyncSavesProductWithVariantsAndMedia()
     {
-        // Arrange
-        Guid id = Guid.NewGuid();
-        Guid version = Guid.NewGuid();
-        Guid categoryId = Guid.NewGuid();
+        Product product = CreateProduct("tablet", [Photo("tablet")], [Variant("SKU-3", 20, [Photo("tablet-variant")], [_blue.Id])]);
 
-        _dbContext.Categories.Add(new Category { Id = categoryId, Name = "Test Category", Slug = "test-category" });
-        Product product = new() { Id = id, Title = "Old Title", Slug = "old-slug", CategoryId = categoryId, Version = version };
+        AssertProduct(await _repository.AddAsync(product, CancellationToken.None));
+        AssertProduct(await GetStoredAsync(product.Id));
 
-        _dbContext.Products.Add(product);
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-        _dbContext.ChangeTracker.Clear();
-
-        // Simulate fetching the product
-        Product trackedProduct = (await _productsRepository.GetAsync(id, CancellationToken.None))!;
-        trackedProduct.Title = "New Title";
-
-        // Act - No assignment, just await
-        await _productsRepository.UpdateAsync(trackedProduct, version, CancellationToken.None);
-
-        // Assert - Assert against the trackedProduct reference
-        Assert.Equal("New Title", trackedProduct.Title);
-
-        Product? dbRecord = await _dbContext.Products.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, CancellationToken.None);
-        Assert.NotNull(dbRecord);
-        Assert.Equal("New Title", dbRecord.Title);
-
-        // Verify the logger was called indicating the update execution
-        _loggerMock.Verify(
-            x => x.Debug(It.Is<string>(s => s.Contains("Executing UPDATE")), It.IsAny<Guid>()),
-            Times.Once);
-    }
-
-    [Fact]
-    public async Task TestGetAsyncReturnsProductWithDeepRelations()
-    {
-        // Arrange
-        Guid id = Guid.NewGuid();
-        Guid categoryId = Guid.NewGuid();
-        Guid variantId = Guid.NewGuid();
-        Guid attributeId = Guid.NewGuid();
-
-        _dbContext.Categories.Add(new Category { Id = categoryId, Name = "Test Category", Slug = "test-category" });
-        _dbContext.VariantAttributes.Add(new VariantAttributeModel { Id = attributeId, Name = "Color", Value = "Obsidian Black" });
-
-        Product product = new() { Id = id, Title = "Laptop", Slug = "laptop", CategoryId = categoryId };
-
-        // Wire up the deep relations
-        ProductVariant variant = new() { Id = variantId, ProductId = id, Sku = "LAP-123", BasePrice = 1999.99m };
-        variant.VariantAttributes.Add(new ProductVariantAttributeModel { VariantId = variantId, AttributeId = attributeId });
-        product.Variants.Add(variant);
-
-        product.Media.Add(new ProductMedia { Id = Guid.NewGuid(), ProductId = id, Url = "https://cdn.example.com/laptop.png" });
-
-        _dbContext.Products.Add(product);
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-
-        // Critical: Clear the tracker so EF Core is forced to execute the Includes from the DB!
-        _dbContext.ChangeTracker.Clear();
-
-        // Act
-        Product? result = await _productsRepository.GetAsync(id, CancellationToken.None);
-
-        // Assert
-        Assert.NotNull(result);
-        Assert.Equal(id, result.Id);
-
-        // Check Category
-        Assert.NotNull(result.Category);
-        Assert.Equal("Test Category", result.Category.Name);
-
-        // Check Media
-        Assert.Single(result.Media);
-        Assert.Equal("https://cdn.example.com/laptop.png", result.Media.First().Url);
-
-        // Check Variants & Attributes
-        Assert.Single(result.Variants);
-        Assert.Equal("LAP-123", result.Variants.First().Sku);
-
-        Assert.Single(result.Variants.First().VariantAttributes);
-        Assert.NotNull(result.Variants.First().VariantAttributes.First().Attribute);
-        Assert.Equal("Obsidian Black", result.Variants.First().VariantAttributes.First().Attribute.Value);
-    }
-
-    [Fact]
-    public async Task TestGetAsyncReturnsNullIfNotFound()
-    {
-        // Arrange
-        Guid nonExistentId = Guid.NewGuid();
-
-        // Act
-        Product? result = await _productsRepository.GetAsync(nonExistentId, CancellationToken.None);
-
-        // Assert
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public async Task TestGetAllAsyncReturnsPaginatedResults()
-    {
-        // Arrange
-        Guid categoryId = Guid.NewGuid();
-        _dbContext.Categories.Add(new Category { Id = categoryId, Name = "Test", Slug = "test" });
-
-        for (int i = 0; i < 15; i++)
+        static void AssertProduct(Product? saved)
         {
-            _dbContext.Products.Add(new Product { Id = Guid.NewGuid(), Title = $"Product {i}", Slug = $"product-{i}", CategoryId = categoryId });
+            ProductDto dto = saved!.ToDto();
+            ProductVariantDto variant = Assert.Single(dto.Variants);
+
+            Assert.Equal(("tablet", "Laptops"), (dto.Slug, dto.Category?.Name));
+            Assert.Equal(Url("tablet"), Assert.Single(dto.Media).Url);
+            Assert.Equal(("SKU-3", 20), (variant.Sku, variant.BasePrice));
+            Assert.Equal(Url("tablet-variant"), Assert.Single(variant.Media).Url);
+            Assert.Equal("Blue", Assert.Single(variant.Attributes).Value);
         }
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-        _dbContext.ChangeTracker.Clear();
-
-        // Act: Get page 2, 10 items per page
-        PagedResult<Product> result = await _productsRepository.GetAllAsync(pageNumber: 2, itemsPerPage: 10, CancellationToken.None);
-
-        // Assert
-        Assert.Equal(15, result.TotalCount);
-        Assert.Equal(2, result.PageNumber);
-        Assert.Equal(10, result.ItemsPerPage);
-        Assert.Equal(2, result.TotalPages);
-        Assert.Equal(5, result.Items.Count);
-        Assert.Empty(_dbContext.ChangeTracker.Entries());
     }
 
     [Fact]
-    public async Task UpdateAsyncReturnsNewCategoryAndAttributes()
+    public async Task AddAsyncSavesProductWithoutVariantsAndMedia()
     {
-        // Arrange
-        Category oldCategory = new() { Name = "Phones", Slug = "phones" };
-        Category newCategory = new() { Name = "Laptops", Slug = "laptops" };
-        VariantAttributeModel attribute = new() { Name = "Color", Value = "Red" };
-        ProductVariant variant = new() { Sku = "sku-1", BasePrice = 10 };
-        Product product = new() { Title = "Title", Slug = "slug", CategoryId = oldCategory.Id, Variants = [variant] };
+        Product product = CreateProduct("tablet");
 
-        _dbContext.Categories.AddRange(oldCategory, newCategory);
-        _dbContext.VariantAttributes.Add(attribute);
-        _dbContext.Products.Add(product);
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-        _dbContext.ChangeTracker.Clear();
+        await _repository.AddAsync(product, CancellationToken.None);
 
-        Product tracked = (await _productsRepository.GetAsync(product.Id, CancellationToken.None))!;
-        tracked.Update(new UpdateProductDto("Title", "slug", null, null, true, newCategory.Id, [],
-            [new UpdateProductVariantDto(variant.Id, "sku-1", 10, null, [], [attribute.Id])]));
-
-        // Act
-        Product updated = await _productsRepository.UpdateAsync(tracked, tracked.Version, CancellationToken.None);
-
-        // Assert
-        Assert.Equal("Laptops", updated.Category?.Name);
-        Assert.Equal("Red", updated.Variants.Single().VariantAttributes.Single().Attribute?.Value);
+        Product stored = (await GetStoredAsync(product.Id))!;
+        Assert.Empty(stored.Variants);
+        Assert.Empty(stored.Media);
     }
 
     [Fact]
-    public async Task AddAsyncSavesVariantMedia()
+    public async Task GetAsyncReturnsProductWithAllRelatedEntities()
     {
-        // Arrange
-        Product product = await CreateProductWithMediaAsync();
+        ProductDto dto = (await _repository.GetAsync(_laptop.Id, CancellationToken.None))!.ToDto();
 
-        // Act
-        ProductDto dto = (await _productsRepository.AddAsync(product, CancellationToken.None)).ToDto();
-
-        // Assert
-        Assert.Equal("product-photo", Assert.Single(dto.Media).Url);
-        Assert.Equal("variant-photo", Assert.Single(dto.Variants.Single().Media).Url);
-
-        List<ProductMedia> stored = await _dbContext.ProductMedia.AsNoTracking().ToListAsync(CancellationToken.None);
-        Assert.Equal(2, stored.Count);
-        Assert.All(stored, x => Assert.Equal(product.Id, x.ProductId));
+        AssertLaptop(dto);
     }
 
     [Fact]
-    public async Task UpdateAsyncKeepsAndAddsVariantMedia()
+    public async Task GetAllAsyncReturnsPageWithAllRelatedEntities()
     {
-        // Arrange
-        Product product = await _productsRepository.AddAsync(await CreateProductWithMediaAsync(), CancellationToken.None);
-        ProductVariant variant = product.Variants.Single();
-        ProductMedia productPhoto = product.Media.Single(x => x.ProductVariantId is null);
-        ProductMedia variantPhoto = variant.Media.Single();
-        _dbContext.ChangeTracker.Clear();
+        PagedResult<Product> page = await _repository.GetAllAsync(2, 1, CancellationToken.None);
 
-        UpdateProductMediaDto newPhoto = new(Guid.Empty, "new-photo", null, MediaType.Image, 2, false);
-        UpdateProductDto dto = new("Title", "slug", null, null, true, product.CategoryId,
-            [new UpdateProductMediaDto(productPhoto.Id, productPhoto.Url, null, MediaType.Image, 1, true)],
+        // Newest first, so the laptop is on the second page
+        Assert.Equal((2, 2), (page.TotalCount, page.TotalPages));
+        AssertLaptop(Assert.Single(page.Items).ToDto());
+    }
+
+    [Fact]
+    public async Task UpdateAsyncSavesChangesToTheProductAndEverythingInIt()
+    {
+        UpdateProductDto dto = ToUpdate(_laptop);
+        UpdateProductVariantDto variant = dto.ProductVariants.Single();
+
+        Product updated = await UpdateAsync(_laptop.Version, dto with
+        {
+            Title = "New title",
+            CategoryId = _phones.Id,
+            ProductMedia = [dto.ProductMedia.Single() with { Url = Url("changed") }, ToUpdate(Photo("added"))],
+            ProductVariants =
             [
-                new UpdateProductVariantDto(variant.Id, "sku-1", 10, null, [new UpdateProductMediaDto(variantPhoto.Id, variantPhoto.Url, null, MediaType.Image, 1, true), newPhoto], []),
-                new UpdateProductVariantDto(Guid.Empty, "sku-2", 20, null, [newPhoto], [])
-            ]);
+                variant with { BasePrice = 15, Attributes = [_blue.Id] },
+                new UpdateProductVariantDto(Guid.Empty, "SKU-3", 20, null, [], [_red.Id])
+            ]
+        });
 
-        Product tracked = (await _productsRepository.GetAsync(product.Id, CancellationToken.None))!;
-        tracked.Update(dto);
+        AssertProduct(updated);
+        AssertProduct(await GetStoredAsync(_laptop.Id));
 
-        // Act
-        await _productsRepository.UpdateAsync(tracked, tracked.Version, CancellationToken.None);
+        static void AssertProduct(Product? saved)
+        {
+            ProductDto dto = saved!.ToDto();
 
-        // Assert
-        _dbContext.ChangeTracker.Clear();
-        ProductDto updated = (await _productsRepository.GetAsync(product.Id, CancellationToken.None))!.ToDto();
+            Assert.Equal(("New title", "Phones"), (dto.Title, dto.Category?.Name));
+            Assert.Equal([Url("added"), Url("changed")], dto.Media.Select(x => x.Url).Order());
+            Assert.Equal(["SKU-1 15 Blue", "SKU-3 20 Red"],
+                dto.Variants.Select(x => $"{x.Sku} {x.BasePrice:0} {x.Attributes.Single().Value}").Order());
+        }
+    }
 
-        Assert.Equal(productPhoto.Id, Assert.Single(updated.Media).Id);
+    [Fact]
+    public async Task DeleteAsyncRemovesProductWithItsVariantsAndMedia()
+    {
+        Product? deleted = await _repository.DeleteAsync(_laptop.Id, _laptop.Version, CancellationToken.None);
 
-        ProductVariantDto existingVariant = updated.Variants.Single(x => x.Sku == "sku-1");
-        Assert.Equal(2, existingVariant.Media.Count);
-        Assert.Contains(existingVariant.Media, x => x.Id == variantPhoto.Id);
-        Assert.Single(updated.Variants.Single(x => x.Sku == "sku-2").Media);
+        Assert.Equal("Laptops", deleted?.Category.Name);
 
-        List<ProductMedia> stored = await _dbContext.ProductMedia.AsNoTracking().ToListAsync(CancellationToken.None);
-        Assert.Equal(4, stored.Count);
-        Assert.All(stored, x => Assert.Equal(product.Id, x.ProductId));
+        // Only the other product is left. Categories and attributes are not part of a product
+        Assert.Equal("phone", (await _dbContext.Products.SingleAsync(CancellationToken.None)).Slug);
+        Assert.Equal("SKU-2", (await _dbContext.ProductVariants.SingleAsync(CancellationToken.None)).Sku);
+        Assert.Empty(await _dbContext.ProductMedia.ToListAsync(CancellationToken.None));
+        Assert.Equal(2, await _dbContext.Categories.CountAsync(CancellationToken.None));
+        Assert.Equal(2, await _dbContext.VariantAttributes.CountAsync(CancellationToken.None));
+    }
+
+    // --- Slug and category ---
+
+    [Fact]
+    public async Task AddAsyncFailsWhenSlugExists()
+    {
+        await AssertAddRejectedAsync("IX_Products_Slug", CreateProduct("laptop"));
+    }
+
+    [Fact]
+    public async Task UpdateAsyncFailsWhenSlugExists()
+    {
+        await AssertUpdateRejectedAsync("IX_Products_Slug", ToUpdate(_laptop) with { Slug = "phone" });
+    }
+
+    [Fact]
+    public async Task AddAsyncFailsWithoutCategory()
+    {
+        Product product = CreateProduct("tablet");
+        product.CategoryId = Guid.Empty;
+
+        await AssertAddRejectedAsync("FK_Products_Categories_CategoryId", product);
+    }
+
+    // --- Media ---
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public async Task MediaOrderCannotBeNegative(int order, bool isValid)
+    {
+        Product product = CreateProduct("tablet", [Photo("tablet") with { DisplayOrder = order }]);
+
+        await AssertAddAsync("CK_ProductMedia_DisplayOrder", product, isValid);
+    }
+
+    [Theory]
+    [InlineData("https://cdn.example.com/a.jpg?size=large", true)]
+    [InlineData("HTTP://EXAMPLE.COM", true)]
+    [InlineData("a.jpg", false)]
+    [InlineData("https://", false)]
+    [InlineData("https://not a url", false)]
+    [InlineData("ftp://example.com/a.jpg", false)]
+    [InlineData("javascript:alert(1)", false)]
+    public async Task MediaUrlMustBeFullWebUrl(string url, bool isValid)
+    {
+        Product product = CreateProduct("tablet", [Photo("tablet") with { Url = url }]);
+
+        await AssertAddAsync("CK_ProductMedia_Url", product, isValid);
     }
 
     [Fact]
     public async Task MediaNeverMovesBetweenProductAndVariant()
     {
-        // Arrange
-        Product tracked = await AddAndReloadProductWithMediaAsync();
-        AssertMedia(tracked, ["product-photo"], ["variant-photo"]);
+        UpdateProductDto dto = ToUpdate(_laptop);
+        dto.ProductMedia.Add(ToUpdate(Photo("new-laptop")));
+        dto.ProductVariants.Single().Media.Add(ToUpdate(Photo("new-variant")));
 
-        ProductVariant variant = tracked.Variants.Single();
-        UpdateProductMediaDto variantPhoto = new(variant.Media.Single().Id, "variant-photo", null, MediaType.Image, 1, true);
-        UpdateProductDto dto = CreateUpdateDto(tracked, [new UpdateProductVariantDto(variant.Id, "sku-1", 10, null, [variantPhoto], [])]);
+        await UpdateAsync(_laptop.Version, dto);
 
-        // Act & Assert: a new photo for the product
-        dto.ProductMedia.Add(new UpdateProductMediaDto(Guid.Empty, "new-product-photo", null, MediaType.Image, 2, false));
-        tracked = await UpdateAndReloadAsync(tracked, dto);
-        AssertMedia(tracked, ["new-product-photo", "product-photo"], ["variant-photo"]);
-
-        // Act & Assert: a new photo for the variant, while the product goes back to one photo
-        dto = CreateUpdateDto(tracked, [new UpdateProductVariantDto(variant.Id, "sku-1", 10, null,
-            [variantPhoto, new UpdateProductMediaDto(Guid.Empty, "new-variant-photo", null, MediaType.Image, 2, false)], [])]);
-        tracked = await UpdateAndReloadAsync(tracked, dto);
-        AssertMedia(tracked, ["product-photo"], ["new-variant-photo", "variant-photo"]);
+        ProductDto stored = (await GetStoredAsync(_laptop.Id))!.ToDto();
+        Assert.Equal([Url("laptop"), Url("new-laptop")], stored.Media.Select(x => x.Url).Order());
+        Assert.Equal([Url("new-variant"), Url("variant")], stored.Variants.Single().Media.Select(x => x.Url).Order());
     }
+
+    // The database only unlinks the photos of a deleted variant, which would turn them into photos of the product
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpdateAsyncDeletesMediaRemovedFromVariant(bool isVariantRemoved)
+    {
+        UpdateProductDto dto = ToUpdate(_laptop);
+        UpdateProductVariantDto variant = dto.ProductVariants.Single();
+
+        await UpdateAsync(_laptop.Version, dto with { ProductVariants = isVariantRemoved ? [] : [variant with { Media = [] }] });
+
+        Assert.Equal(Url("laptop"), (await _dbContext.ProductMedia.AsNoTracking().SingleAsync(CancellationToken.None)).Url);
+    }
+
+    // --- Variants ---
 
     [Fact]
-    public async Task UpdateAsyncDeletesMediaRemovedFromVariant()
+    public async Task AddAsyncFailsWhenSkuExists()
     {
-        // Arrange
-        Product tracked = await AddAndReloadProductWithMediaAsync();
-        ProductVariant variant = tracked.Variants.Single();
-
-        // The variant stays but its photo is left out
-        tracked.Update(CreateUpdateDto(tracked, [new UpdateProductVariantDto(variant.Id, "sku-1", 10, null, [], [])]));
-
-        // Act
-        await _productsRepository.UpdateAsync(tracked, tracked.Version, CancellationToken.None);
-
-        // Assert
-        ProductMedia stored = Assert.Single(await _dbContext.ProductMedia.AsNoTracking().ToListAsync(CancellationToken.None));
-        Assert.Equal("product-photo", stored.Url);
+        await AssertAddRejectedAsync("IX_ProductVariants_Sku", CreateProduct("tablet", [], [Variant("SKU-1")]));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpdateAsyncFailsWhenSkuExists(bool isNewVariant)
+    {
+        UpdateProductDto dto = ToUpdate(_laptop);
+        UpdateProductVariantDto variant = dto.ProductVariants.Single();
+        UpdateProductVariantDto duplicate = variant with { Sku = "SKU-2", Media = [] };
+
+        await AssertUpdateRejectedAsync("IX_ProductVariants_Sku", dto with
+        {
+            ProductVariants = isNewVariant ? [variant, duplicate with { Id = Guid.Empty }] : [duplicate]
+        });
+    }
+
+    public static TheoryData<decimal, bool> Prices => new()
+    {
+        { MinPrice, true },
+        { MaxPrice, true },
+        { 0, false },
+        { -1, false },
+        { MaxPrice + 0.01m, false }
+    };
+
+    [Theory]
+    [MemberData(nameof(Prices))]
+    public async Task VariantPriceMustBeWithinItsRange(decimal price, bool isValid)
+    {
+        await AssertAddAsync("CK_ProductVariants_BasePrice", CreateProduct("tablet", [], [Variant("SKU-3", price)]), isValid);
+    }
+
+    // --- Version ---
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpdateAsyncFailsWhenVersionIsMissingOrOutdated(bool isMissing)
+    {
+        await ChangeAsSomeoneElseAsync(x => x with { Title = "Their change" });
+
+        await AssertConflictAsync(() =>
+            UpdateAsync(isMissing ? Guid.Empty : _laptop.Version, ToUpdate(_laptop) with { Title = "My change" }));
+
+        Assert.Equal("Their change", (await GetStoredAsync(_laptop.Id))?.Title);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteAsyncFailsWhenVersionIsMissingOrOutdated(bool isMissing)
+    {
+        await ChangeAsSomeoneElseAsync(x => x with { Title = "Their change" });
+
+        await AssertConflictAsync(() =>
+            _repository.DeleteAsync(_laptop.Id, isMissing ? Guid.Empty : _laptop.Version, CancellationToken.None));
+
+        Assert.Equal("Their change", (await GetStoredAsync(_laptop.Id))?.Title);
+    }
+
+    // Requests only contain the version of the product, so changing a variant or photo must make that version outdated
+    [Theory]
+    [InlineData("change variant")]
+    [InlineData("remove variant")]
+    [InlineData("change photo")]
+    [InlineData("remove photo")]
+    [InlineData("delete product")]
+    public async Task ChangedVariantOrMediaMakesProductVersionOutdated(string myChange)
+    {
+        await ChangeAsSomeoneElseAsync(x => x with
+        {
+            ProductMedia = [x.ProductMedia.Single() with { Url = Url("theirs") }],
+            ProductVariants = [x.ProductVariants.Single() with { BasePrice = 99 }]
+        });
+
+        Func<Task> action = myChange == "delete product"
+            ? () => _repository.DeleteAsync(_laptop.Id, _laptop.Version, CancellationToken.None)
+            : () => UpdateAsync(_laptop.Version, Change(ToUpdate(_laptop), myChange));
+
+        await AssertConflictAsync(action);
+
+        await AssertTheirChangesAreKeptAsync();
+    }
+
+    // Someone saves after we loaded the product, but before we save ours. The product itself is still the same
+    [Theory]
+    [InlineData("change variant")]
+    [InlineData("remove variant")]
+    [InlineData("change photo")]
+    [InlineData("remove photo")]
+    public async Task UpdateAsyncFailsWhenVariantOrMediaChangesAfterLoading(string myChange)
+    {
+        Product product = (await _repository.GetAsync(_laptop.Id, CancellationToken.None))!;
+        Guid version = Guid.NewGuid();
+
+        await _dbContext.ProductVariants.Where(x => x.Sku == "SKU-1").ExecuteUpdateAsync(
+            x => x.SetProperty(v => v.BasePrice, 99).SetProperty(v => v.Version, version), CancellationToken.None);
+        await _dbContext.ProductMedia.Where(x => x.ProductVariantId == null).ExecuteUpdateAsync(
+            x => x.SetProperty(m => m.Url, Url("theirs")).SetProperty(m => m.Version, version), CancellationToken.None);
+
+        product.Update(Change(ToUpdate(_laptop), myChange));
+        await AssertConflictAsync(() => _repository.UpdateAsync(product, _laptop.Version, CancellationToken.None));
+
+        await AssertTheirChangesAreKeptAsync();
+    }
+
+    // --- Related entities ---
+
+    // EF links everything both ways, for example a photo back to its product and a category back to its products
     [Fact]
-    public async Task UpdateAsyncDeletesMediaOfRemovedVariant()
+    public async Task RelatedEntitiesDoNotLoopBack()
     {
-        // Arrange
-        Product tracked = await AddAndReloadProductWithMediaAsync();
-        tracked.Update(CreateUpdateDto(tracked, []));
-
-        // Act
-        await _productsRepository.UpdateAsync(tracked, tracked.Version, CancellationToken.None);
-
-        // Assert
-        Assert.Empty(await _dbContext.ProductVariants.AsNoTracking().ToListAsync(CancellationToken.None));
-
-        ProductMedia stored = Assert.Single(await _dbContext.ProductMedia.AsNoTracking().ToListAsync(CancellationToken.None));
-        Assert.Equal("product-photo", stored.Url);
-    }
-
-    private async Task<Product> AddAndReloadProductWithMediaAsync()
-    {
-        Product product = await _productsRepository.AddAsync(await CreateProductWithMediaAsync(), CancellationToken.None);
+        AssertNothingRepeats(await _repository.GetAsync(_laptop.Id, CancellationToken.None));
         _dbContext.ChangeTracker.Clear();
 
-        return (await _productsRepository.GetAsync(product.Id, CancellationToken.None))!;
+        AssertNothingRepeats((await _repository.GetAllAsync(1, 10, CancellationToken.None)).Items.Single(x => x.Id == _laptop.Id));
+
+        Product updated = await UpdateAsync(_laptop.Version, ToUpdate(_laptop));
+        AssertNothingRepeats(updated);
+        _dbContext.ChangeTracker.Clear();
+
+        AssertNothingRepeats(await _repository.DeleteAsync(_laptop.Id, updated.Version, CancellationToken.None));
+
+        void AssertNothingRepeats(Product? product)
+        {
+            string json = JsonSerializer.Serialize(product!.ToDto());
+            Guid[] ids =
+            [
+                _laptop.Id, _laptops.Id, _red.Id, _laptop.Variants.Single().Id, .. _laptop.Media.Select(x => x.Id)
+            ];
+
+            Assert.Equal(6, ids.Length);
+            Assert.All(ids, x => Assert.Equal(2, json.Split(x.ToString()).Length));
+        }
     }
 
-    private async Task<Product> UpdateAndReloadAsync(Product product, UpdateProductDto dto)
+    [Fact]
+    public async Task MissingProductIsNotFound()
     {
+        Assert.Null(await _repository.GetAsync(Guid.NewGuid(), CancellationToken.None));
+        Assert.Null(await _repository.DeleteAsync(Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None));
+    }
+
+    // --- Asserts ---
+
+    private static void AssertLaptop(ProductDto dto)
+    {
+        ProductVariantDto variant = Assert.Single(dto.Variants);
+
+        Assert.Equal(("laptop", "Laptops"), (dto.Slug, dto.Category?.Name));
+        Assert.Equal(Url("laptop"), Assert.Single(dto.Media).Url);
+        Assert.Equal(("SKU-1", 10), (variant.Sku, variant.BasePrice));
+        Assert.Equal(Url("variant"), Assert.Single(variant.Media).Url);
+        Assert.Equal("Red", Assert.Single(variant.Attributes).Value);
+    }
+
+    private async Task AssertAddAsync(string constraint, Product product, bool isValid)
+    {
+        if (!isValid)
+        {
+            await AssertAddRejectedAsync(constraint, product);
+            return;
+        }
+
+        await _repository.AddAsync(product, CancellationToken.None);
+        Assert.NotNull(await GetStoredAsync(product.Id));
+    }
+
+    private async Task AssertAddRejectedAsync(string constraint, Product product)
+    {
+        await PostgresFixture.AssertRejectedAsync(constraint, () => _repository.AddAsync(product, CancellationToken.None));
+
+        Assert.Null(await GetStoredAsync(product.Id));
+    }
+
+    private async Task AssertUpdateRejectedAsync(string constraint, UpdateProductDto dto)
+    {
+        await PostgresFixture.AssertRejectedAsync(constraint, () => UpdateAsync(_laptop.Version, dto));
+
+        AssertLaptop((await GetStoredAsync(_laptop.Id))!.ToDto());
+    }
+
+    private static Task AssertConflictAsync(Func<Task> action) => Assert.ThrowsAsync<DbUpdateConcurrencyException>(action);
+
+    private async Task AssertTheirChangesAreKeptAsync()
+    {
+        ProductDto stored = (await GetStoredAsync(_laptop.Id))!.ToDto();
+
+        Assert.Equal(99, Assert.Single(stored.Variants).BasePrice);
+        Assert.Equal(Url("theirs"), Assert.Single(stored.Media).Url);
+    }
+
+    // --- Helpers ---
+
+    // The same steps as in ProductService
+    private async Task<Product> UpdateAsync(Guid version, UpdateProductDto dto)
+    {
+        Product product = (await _repository.GetAsync(_laptop.Id, CancellationToken.None))!;
         product.Update(dto);
-        await _productsRepository.UpdateAsync(product, product.Version, CancellationToken.None);
-        _dbContext.ChangeTracker.Clear();
 
-        return (await _productsRepository.GetAsync(product.Id, CancellationToken.None))!;
+        return await _repository.UpdateAsync(product, version, CancellationToken.None);
     }
 
-    private static void AssertMedia(Product product, string[] productPhotos, string[] variantPhotos)
+    private async Task ChangeAsSomeoneElseAsync(Func<UpdateProductDto, UpdateProductDto> change)
     {
-        ProductDto dto = product.ToDto();
+        await using MainDbContext dbContext = postgres.CreateContext();
+        ProductsRepository repository = CreateRepository(dbContext);
 
-        Assert.Equal(productPhotos, dto.Media.Select(x => x.Url).Order());
-        Assert.Equal(variantPhotos, dto.Variants.Single().Media.Select(x => x.Url).Order());
+        Product product = (await repository.GetAsync(_laptop.Id, CancellationToken.None))!;
+        product.Update(change(ToUpdate(product)));
+        await repository.UpdateAsync(product, product.Version, CancellationToken.None);
     }
 
-    // Keeps the product's first photo
-    private static UpdateProductDto CreateUpdateDto(Product product, List<UpdateProductVariantDto> variants)
+    private static UpdateProductDto Change(UpdateProductDto dto, string change)
     {
-        ProductMedia photo = product.Media.Single(x => x.ProductVariantId is null && x.Url == "product-photo");
-
-        return new UpdateProductDto("Title", "slug", null, null, true, product.CategoryId,
-            [new UpdateProductMediaDto(photo.Id, photo.Url, null, MediaType.Image, 1, true)],
-            variants);
+        return change switch
+        {
+            "change variant" => dto with { ProductVariants = [dto.ProductVariants.Single() with { BasePrice = 50 }] },
+            "remove variant" => dto with { ProductVariants = [] },
+            "change photo" => dto with { ProductMedia = [dto.ProductMedia.Single() with { Url = Url("mine") }] },
+            "remove photo" => dto with { ProductMedia = [] },
+            _ => throw new ArgumentOutOfRangeException(nameof(change))
+        };
     }
 
-    private async Task<Product> CreateProductWithMediaAsync()
+    // Reads what is really in the database, not what the repository still has in memory
+    private async Task<Product?> GetStoredAsync(Guid id)
     {
-        Category category = new() { Name = "Laptops", Slug = "laptops" };
-        _dbContext.Categories.Add(category);
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
+        await using MainDbContext dbContext = postgres.CreateContext();
 
-        CreateProductDto dto = new("Title", "slug", null, null, true, category.Id,
-            [new CreateProductMediaDto("product-photo", null, MediaType.Image, 1, true)],
-            [new CreateProductVariantDto("sku-1", 10, null, [new CreateProductMediaDto("variant-photo", null, MediaType.Image, 1, true)], [])]);
-
-        return dto.ToModel();
+        return await CreateRepository(dbContext).GetAsync(id, CancellationToken.None);
     }
+
+    private static ProductsRepository CreateRepository(MainDbContext dbContext)
+    {
+        Mock<ILogger> logger = new();
+        logger.Setup(x => x.ForContext<ProductsRepository>()).Returns(logger.Object);
+
+        return new ProductsRepository(dbContext, logger.Object);
+    }
+
+    private Product CreateProduct(string slug, List<CreateProductMediaDto>? media = null, List<CreateProductVariantDto>? variants = null) =>
+        new CreateProductDto(slug, slug, null, null, true, _laptops.Id, media ?? [], variants ?? []).ToModel();
+
+    private static CreateProductVariantDto Variant(
+        string sku, decimal price = 10, List<CreateProductMediaDto>? media = null, List<Guid>? attributes = null) =>
+        new(sku, price, null, media ?? [], attributes ?? []);
+
+    private static CreateProductMediaDto Photo(string name) => new(Url(name), null, MediaType.Image, 0, false);
+
+    private static string Url(string name) => $"https://cdn.example.com/{name}.jpg";
+
+    private static UpdateProductDto ToUpdate(Product product) =>
+        new(product.Title, product.Slug, product.Description, product.Brand, product.IsActive, product.CategoryId,
+            [.. product.Media.Where(x => x.ProductVariantId is null).Select(ToUpdate)],
+            [.. product.Variants.Select(x => new UpdateProductVariantDto(
+                x.Id, x.Sku, x.BasePrice, x.Gtin, [.. x.Media.Select(ToUpdate)], [.. x.VariantAttributes.Select(a => a.AttributeId)]))]);
+
+    private static UpdateProductMediaDto ToUpdate(ProductMedia media) =>
+        new(media.Id, media.Url, media.AltText, media.Type, media.DisplayOrder, media.IsPrimary);
+
+    private static UpdateProductMediaDto ToUpdate(CreateProductMediaDto media) =>
+        new(Guid.Empty, media.Url, media.AltText, media.Type, media.DisplayOrder, media.IsPrimary);
 }

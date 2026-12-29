@@ -6,7 +6,11 @@ public class ProductVariantConfiguration : BaseModelConfiguration<ProductVariant
     {
         base.Configure(builder);
 
-        builder.ToTable("ProductVariants");
+        // Invariant, because some languages would write 0.01 as 0,01 and break the SQL
+        builder.ToTable("ProductVariants", t => t.HasCheckConstraint(
+            "CK_ProductVariants_BasePrice",
+            FormattableString.Invariant(
+                $"\"{nameof(ProductVariant.BasePrice)}\" BETWEEN {Constants.ProductVariantMinPrice} AND {Constants.ProductVariantMaxPrice}")));
 
         builder.Property(pv => pv.Sku)
             .HasMaxLength(Constants.ProductVariantSkuMaxLength)

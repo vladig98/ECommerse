@@ -1,355 +1,264 @@
 ﻿namespace ECommerce.Catalog.Test.RepositoryTests;
 
-public sealed class CategoryRepositoryTests : IDisposable
+[Collection<PostgresCollection>]
+public sealed class CategoryRepositoryTests(PostgresFixture postgres) : IAsyncLifetime
 {
-    private readonly MainDbContext _dbContext;
-    private readonly Mock<ILogger> _loggerMock;
-    private readonly CategoryRepository _categoryRepository;
+    // Each category is the parent of the next one
+    private static readonly string[] Tree = ["Electronics", "Computers", "Laptops", "Gaming", "Accessories"];
 
-    public CategoryRepositoryTests()
+    private readonly List<Category> _tree = [];
+
+    private MainDbContext _dbContext = null!;
+    private CategoryRepository _categoryRepository = null!;
+
+    // Every test starts with only the tree
+    public async ValueTask InitializeAsync()
     {
-        DbContextOptions<MainDbContext> options = new DbContextOptionsBuilder<MainDbContext>()
-            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
-            .Options;
+        Mock<ILogger> logger = new();
+        logger.Setup(x => x.ForContext<CategoryRepository>()).Returns(logger.Object);
 
-        _dbContext = new MainDbContext(options);
-        _loggerMock = new Mock<ILogger>();
-        _loggerMock.Setup(x => x.ForContext<CategoryRepository>()).Returns(_loggerMock.Object);
-        _categoryRepository = new CategoryRepository(_dbContext, _loggerMock.Object);
+        _dbContext = await postgres.CreateEmptyDatabaseAsync();
+        _categoryRepository = new CategoryRepository(_dbContext, logger.Object);
+
+        foreach (string name in Tree)
+        {
+            Category category = new() { Name = name, Slug = name.ToLowerInvariant(), ParentCategoryId = _tree.LastOrDefault()?.Id };
+            _tree.Add(category);
+
+            // Saved one by one, so that each category is newer than its parent
+            _dbContext.Categories.Add(category);
+            await _dbContext.SaveChangesAsync(CancellationToken.None);
+        }
+
+        _dbContext.ChangeTracker.Clear();
     }
 
-    public void Dispose() => _dbContext.Dispose();
+    public ValueTask DisposeAsync() => _dbContext.DisposeAsync();
+
+    // --- AddAsync ---
 
     [Fact]
-    public async Task TestAddAsync()
+    public async Task AddAsyncSavesCategory()
     {
-        // Arrange
-        Guid id = Guid.NewGuid();
-        Category category = new() { Id = id, Name = "Laptops", Slug = "laptops" };
+        Category category = new() { Name = "Phones", Slug = "phones", ParentCategoryId = _tree[0].Id };
 
-        // Act
         Category created = await _categoryRepository.AddAsync(category, CancellationToken.None);
 
-        // Assert
-        Assert.NotNull(created);
-        Assert.Equal(id, created.Id);
-        Assert.Equal(1, _dbContext.Categories.Count());
+        Assert.Equal("Electronics", created.ParentCategory?.Name);
 
-        EntityEntry<Category> trackedEntity = _dbContext.ChangeTracker.Entries<Category>().Single();
-        Assert.Equal(EntityState.Unchanged, trackedEntity.State);
-
-        Assert.Equal(category.Name, created.Name);
-        Assert.Equal(category.Slug, created.Slug);
-        Assert.Equal(category.ParentCategoryId, created.ParentCategoryId);
+        Category stored = await GetStoredAsync(category.Id);
+        Assert.Equal("Phones", stored.Name);
+        Assert.Equal("phones", stored.Slug);
+        Assert.Equal(_tree[0].Id, stored.ParentCategoryId);
     }
 
     [Fact]
-    public async Task TestDeleteAsync()
+    public async Task AddAsyncFailsWhenSlugExists()
     {
-        // Arrange
-        Guid version = Guid.NewGuid();
-        Guid id = Guid.NewGuid();
-        Category category = new() { Id = id, Name = "Laptops", Slug = "laptops", Version = version };
+        Category duplicate = new() { Name = "Other laptops", Slug = "laptops" };
 
-        _dbContext.Categories.Add(category);
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-        _dbContext.ChangeTracker.Clear();
+        await PostgresFixture.AssertRejectedAsync("IX_Categories_Slug", () => _categoryRepository.AddAsync(duplicate, CancellationToken.None));
 
-        // Act
-        (Category? deleted, bool isInUse) = await _categoryRepository.DeleteAsync(id, version, CancellationToken.None);
+        Assert.Equal(Tree, await GetStoredNamesAsync());
+    }
 
-        // Assert
+    // --- GetAsync and GetAllAsync ---
+
+    [Fact]
+    public async Task GetAsyncReturnsCategoryWithAllRelatives()
+    {
+        Category? category = await _categoryRepository.GetAsync(_tree[2].Id, CancellationToken.None);
+
+        Assert.Equal("Laptops", category?.Name);
+        AssertRelatives(category!, ["Computers", "Electronics"], ["Gaming", "Accessories"]);
+    }
+
+    [Fact]
+    public async Task GetAllAsyncReturnsPageWithAllRelatives()
+    {
+        PagedResult<Category> page = await _categoryRepository.GetAllAsync(2, 2, CancellationToken.None);
+
+        // Newest first. Most of the relatives are on other pages
+        Assert.Equal(["Laptops", "Computers"], page.Items.Select(x => x.Name));
+        Assert.Equal((5, 3), (page.TotalCount, page.TotalPages));
+        AssertRelatives(page.Items[0], ["Computers", "Electronics"], ["Gaming", "Accessories"]);
+        AssertRelatives(page.Items[1], ["Electronics"], ["Laptops", "Gaming", "Accessories"]);
+    }
+
+    // --- UpdateAsync ---
+
+    [Fact]
+    public async Task UpdateAsyncSavesChangesAndReturnsAllRelatives()
+    {
+        Category category = await LoadWithoutRelativesAsync(_tree[3].Id);
+
+        // Moves Gaming, together with Accessories, from Laptops to Computers
+        category.Update(new UpdateCategoryDto("Games", "games", _tree[1].Id));
+        Category updated = await _categoryRepository.UpdateAsync(category, category.Version, CancellationToken.None);
+
+        AssertRelatives(updated, ["Computers", "Electronics"], ["Accessories"]);
+
+        Category stored = await GetStoredAsync(category.Id);
+        Assert.Equal("Games", stored.Name);
+        Assert.Equal("games", stored.Slug);
+        Assert.Equal(_tree[1].Id, stored.ParentCategoryId);
+    }
+
+    [Fact]
+    public async Task UpdateAsyncFailsWhenSlugExists()
+    {
+        Category category = await LoadWithoutRelativesAsync(_tree[3].Id);
+        category.Slug = "laptops";
+
+        await PostgresFixture.AssertRejectedAsync("IX_Categories_Slug", () => _categoryRepository.UpdateAsync(category, category.Version, CancellationToken.None));
+
+        Assert.Equal("gaming", (await GetStoredAsync(category.Id)).Slug);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpdateAsyncFailsWhenVersionIsMissingOrOutdated(bool isMissing)
+    {
+        Guid version = isMissing ? Guid.Empty : _tree[3].Version;
+        await ChangeAsSomeoneElseAsync(_tree[3].Id);
+
+        Category category = await LoadWithoutRelativesAsync(_tree[3].Id);
+        category.Name = "My change";
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            _categoryRepository.UpdateAsync(category, version, CancellationToken.None));
+
+        Assert.Equal("Their change", (await GetStoredAsync(category.Id)).Name);
+    }
+
+    // --- DeleteAsync ---
+
+    [Fact]
+    public async Task DeleteAsyncRemovesOnlyTheCategoryAndReturnsAllParents()
+    {
+        (Category? deleted, bool isInUse) = await _categoryRepository.DeleteAsync(_tree[4].Id, _tree[4].Version, CancellationToken.None);
+
         Assert.False(isInUse);
-        Assert.NotNull(deleted);
-        Assert.Equal(0, _dbContext.Categories.Count());
-
-        Assert.Equal(category.Id, deleted.Id);
-        Assert.Equal(category.Name, deleted.Name);
-        Assert.Equal(category.Slug, deleted.Slug);
-        Assert.Equal(category.ParentCategoryId, deleted.ParentCategoryId);
+        Assert.Equal("Accessories", deleted?.Name);
+        AssertRelatives(deleted!, ["Gaming", "Laptops", "Computers", "Electronics"], []);
+        Assert.Equal(Tree[..4], await GetStoredNamesAsync());
     }
 
-    [Fact]
-    public async Task TestUpdateAsync()
+    [Theory]
+    [InlineData(0)] // Only has subcategories
+    [InlineData(2)] // Has two levels of parents and two levels of subcategories
+    [InlineData(3)] // Has three levels of parents and one subcategory
+    public async Task DeleteAsyncKeepsCategoryWithSubcategories(int level)
     {
-        // Arrange
-        Guid version = Guid.NewGuid();
-        Guid id = Guid.NewGuid();
-        Category category = new() { Id = id, Name = "Laptops", Slug = "laptops", Version = version };
+        (Category? deleted, bool isInUse) = await _categoryRepository.DeleteAsync(_tree[level].Id, _tree[level].Version, CancellationToken.None);
 
-        _dbContext.Categories.Add(category);
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-        _dbContext.ChangeTracker.Clear();
-
-        // Simulate fetching and mutating in the service
-        Category trackedCategory = (await _categoryRepository.GetAsync(id, CancellationToken.None))!;
-        trackedCategory.Name = "Notebooks";
-
-        // Act
-        await _categoryRepository.UpdateAsync(trackedCategory, version, CancellationToken.None);
-
-        // Assert
-        Category? dbRecord = await _dbContext.Categories.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, CancellationToken.None);
-        Assert.NotNull(dbRecord);
-        Assert.Equal("Notebooks", dbRecord.Name);
-    }
-
-    [Fact]
-    public async Task TestGetAllAsync()
-    {
-        // Arrange
-        for (int i = 0; i < 5; i++)
-        {
-            _dbContext.Categories.Add(new Category { Id = Guid.NewGuid(), Name = $"Cat {i}", Slug = $"cat-{i}" });
-        }
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-        _dbContext.ChangeTracker.Clear();
-
-        // Act
-        PagedResult<Category> result = await _categoryRepository.GetAllAsync(1, 10, CancellationToken.None);
-
-        // Assert
-        Assert.Equal(5, result.TotalCount);
-        Assert.Equal(5, result.Items.Count);
-        Assert.Empty(_dbContext.ChangeTracker.Entries());
-    }
-
-    [Fact]
-    public async Task TestGetAsyncReturnsCategoryWithRelations()
-    {
-        // Arrange
-        Guid parentId = Guid.NewGuid();
-        Guid childId = Guid.NewGuid();
-
-        Category parent = new() { Id = parentId, Name = "Electronics", Slug = "electronics" };
-        Category child = new() { Id = childId, Name = "Laptops", Slug = "laptops", ParentCategoryId = parentId };
-
-        _dbContext.Categories.Add(parent);
-        _dbContext.Categories.Add(child);
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-
-        // Clear the tracker to ensure we are actually querying the DB and testing how the relations are loaded
-        _dbContext.ChangeTracker.Clear();
-
-        // Act
-        Category? result = await _categoryRepository.GetAsync(childId, CancellationToken.None);
-
-        // Assert
-        Assert.NotNull(result);
-        Assert.Equal(childId, result.Id);
-        Assert.Equal("Laptops", result.Name);
-
-        // Verify that the parent was linked
-        Assert.NotNull(result.ParentCategory);
-        Assert.Equal(parentId, result.ParentCategory.Id);
-        Assert.Equal("Electronics", result.ParentCategory.Name);
-    }
-
-    [Fact]
-    public async Task TestGetAsyncReturnsNullIfNotFound()
-    {
-        // Arrange
-        Guid nonExistentId = Guid.NewGuid();
-
-        // Act
-        Category? result = await _categoryRepository.GetAsync(nonExistentId, CancellationToken.None);
-
-        // Assert
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public async Task UpdateAsyncReturnsNewParent()
-    {
-        // Arrange
-        (Category root, Category child, _) = await SeedTreeAsync();
-        Category other = new() { Name = "Phones", Slug = "phones" };
-        _dbContext.Categories.Add(other);
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-        _dbContext.ChangeTracker.Clear();
-
-        Category tracked = (await _categoryRepository.GetAsync(child.Id, CancellationToken.None))!;
-        tracked.Update(new UpdateCategoryDto("Laptops", "laptops", other.Id));
-
-        // Act
-        Category updated = await _categoryRepository.UpdateAsync(tracked, tracked.Version, CancellationToken.None);
-
-        // Assert
-        Assert.NotEqual(root.Id, updated.ParentCategoryId);
-        Assert.Equal(other.Id, updated.ParentCategory?.Id);
-        Assert.Single(updated.SubCategories);
-    }
-
-    [Fact]
-    public async Task UpdateAsyncKeepsUnchangedParent()
-    {
-        // Arrange
-        (Category root, Category child, _) = await SeedTreeAsync();
-
-        Category tracked = (await _categoryRepository.GetAsync(child.Id, CancellationToken.None))!;
-        tracked.Update(new UpdateCategoryDto("Notebooks", "notebooks", root.Id));
-
-        // Act
-        Category updated = await _categoryRepository.UpdateAsync(tracked, tracked.Version, CancellationToken.None);
-
-        // Assert
-        Assert.Equal(root.Id, updated.ParentCategory?.Id);
-
-        Category stored = await _dbContext.Categories.AsNoTracking().FirstAsync(x => x.Id == child.Id, CancellationToken.None);
-        Assert.Equal("Notebooks", stored.Name);
-        Assert.Equal(root.Id, stored.ParentCategoryId);
-    }
-
-    [Fact]
-    public async Task DeleteAsyncReturnsParent()
-    {
-        // Arrange
-        (_, Category child, Category grandchild) = await SeedTreeAsync();
-
-        // Act
-        (Category? deleted, _) = await _categoryRepository.DeleteAsync(grandchild.Id, grandchild.Version, CancellationToken.None);
-
-        // Assert
-        Assert.Equal(child.Id, deleted?.ParentCategory?.Id);
-    }
-
-    [Fact]
-    public async Task DeleteAsyncKeepsCategoryWithSubcategories()
-    {
-        // Arrange
-        (_, Category child, Category grandchild) = await SeedTreeAsync();
-
-        // Act
-        (Category? deleted, bool isInUse) = await _categoryRepository.DeleteAsync(child.Id, child.Version, CancellationToken.None);
-
-        // Assert
         Assert.True(isInUse);
         Assert.Null(deleted);
-
-        Category stored = await _dbContext.Categories.AsNoTracking().SingleAsync(x => x.Id == grandchild.Id, CancellationToken.None);
-        Assert.Equal(3, await _dbContext.Categories.CountAsync(CancellationToken.None));
-        Assert.Equal(child.Id, stored.ParentCategoryId);
+        Assert.Equal(Tree, await GetStoredNamesAsync());
     }
 
     [Fact]
     public async Task DeleteAsyncKeepsCategoryWithProducts()
     {
-        // Arrange
-        (_, _, Category grandchild) = await SeedTreeAsync();
-
-        _dbContext.Products.Add(new Product { Title = "Laptop", Slug = "laptop", CategoryId = grandchild.Id });
+        _dbContext.Products.Add(new Product { Title = "Mouse", Slug = "mouse", CategoryId = _tree[4].Id });
         await _dbContext.SaveChangesAsync(CancellationToken.None);
         _dbContext.ChangeTracker.Clear();
 
-        // Act
-        (Category? deleted, bool isInUse) = await _categoryRepository.DeleteAsync(grandchild.Id, grandchild.Version, CancellationToken.None);
+        (Category? deleted, bool isInUse) = await _categoryRepository.DeleteAsync(_tree[4].Id, _tree[4].Version, CancellationToken.None);
 
-        // Assert
         Assert.True(isInUse);
         Assert.Null(deleted);
-        Assert.True(await _dbContext.Categories.AnyAsync(x => x.Id == grandchild.Id, CancellationToken.None));
+        Assert.Equal(Tree, await GetStoredNamesAsync());
     }
 
-    [Fact]
-    public async Task DeleteAsyncReturnsNotInUseWhenEntityMissing()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteAsyncFailsWhenVersionIsMissingOrOutdated(bool isMissing)
     {
-        // Act
-        (Category? deleted, bool isInUse) = await _categoryRepository.DeleteAsync(Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None);
+        Guid version = isMissing ? Guid.Empty : _tree[4].Version;
+        await ChangeAsSomeoneElseAsync(_tree[4].Id);
 
-        // Assert
-        Assert.False(isInUse);
-        Assert.Null(deleted);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            _categoryRepository.DeleteAsync(_tree[4].Id, version, CancellationToken.None));
+
+        Assert.Equal("Their change", (await GetStoredAsync(_tree[4].Id)).Name);
     }
 
-    [Fact]
-    public async Task WouldCreateCycleAsyncRejectsItselfAndAllDescendants()
-    {
-        // Arrange
-        (Category root, Category child, Category grandchild) = await SeedTreeAsync();
+    // --- WouldCreateCycleAsync ---
 
-        // Act & Assert
-        Assert.True(await _categoryRepository.WouldCreateCycleAsync(root.Id, root.Id, CancellationToken.None));
-        Assert.True(await _categoryRepository.WouldCreateCycleAsync(root.Id, child.Id, CancellationToken.None));
-        Assert.True(await _categoryRepository.WouldCreateCycleAsync(root.Id, grandchild.Id, CancellationToken.None));
+    [Fact]
+    public async Task WouldCreateCycleAsyncAllowsValidParent()
+    {
+        Assert.False(await _categoryRepository.WouldCreateCycleAsync(_tree[4].Id, _tree[0].Id, CancellationToken.None));
+        Assert.False(await _categoryRepository.WouldCreateCycleAsync(_tree[4].Id, null, CancellationToken.None));
     }
 
-    [Fact]
-    public async Task WouldCreateCycleAsyncAllowsValidParents()
+    [Theory]
+    [InlineData(0)] // Itself
+    [InlineData(1)] // Its own subcategory
+    [InlineData(4)] // Four levels below it
+    public async Task WouldCreateCycleAsyncRejectsItselfAndEverythingBelow(int newParentLevel)
     {
-        // Arrange
-        (Category root, Category child, Category grandchild) = await SeedTreeAsync();
-
-        // Act & Assert
-        Assert.False(await _categoryRepository.WouldCreateCycleAsync(root.Id, null, CancellationToken.None));
-        Assert.False(await _categoryRepository.WouldCreateCycleAsync(child.Id, root.Id, CancellationToken.None));
-        Assert.False(await _categoryRepository.WouldCreateCycleAsync(grandchild.Id, root.Id, CancellationToken.None));
+        Assert.True(await _categoryRepository.WouldCreateCycleAsync(_tree[0].Id, _tree[newParentLevel].Id, CancellationToken.None));
     }
 
     [Fact]
     public async Task WouldCreateCycleAsyncStopsWhenStoredDataAlreadyHasCycle()
     {
-        // Arrange
-        (Category root, _, Category grandchild) = await SeedTreeAsync();
-        Category tracked = await _dbContext.Categories.FirstAsync(x => x.Id == root.Id, CancellationToken.None);
-        tracked.ParentCategoryId = grandchild.Id;
+        Category top = await LoadWithoutRelativesAsync(_tree[0].Id);
+        top.ParentCategoryId = _tree[4].Id;
         await _dbContext.SaveChangesAsync(CancellationToken.None);
-        _dbContext.ChangeTracker.Clear();
 
-        // Act
-        bool result = await _categoryRepository.WouldCreateCycleAsync(Guid.NewGuid(), grandchild.Id, CancellationToken.None);
-
-        // Assert
-        Assert.True(result);
+        Assert.True(await _categoryRepository.WouldCreateCycleAsync(Guid.NewGuid(), _tree[4].Id, CancellationToken.None));
     }
 
-    // Electronics -> Laptops -> Gaming Laptops
-    private async Task<(Category Root, Category Child, Category Grandchild)> SeedTreeAsync()
-    {
-        Category root = new() { Name = "Electronics", Slug = "electronics" };
-        Category child = new() { Name = "Laptops", Slug = "laptops", ParentCategoryId = root.Id };
-        Category grandchild = new() { Name = "Gaming Laptops", Slug = "gaming-laptops", ParentCategoryId = child.Id };
-
-        _dbContext.Categories.AddRange(root, child, grandchild);
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-        _dbContext.ChangeTracker.Clear();
-
-        return (root, child, grandchild);
-    }
+    // --- Missing category ---
 
     [Fact]
-    public async Task GetAsyncLoadsEveryLevelInBothDirections()
+    public async Task MissingCategoryIsNotFound()
     {
-        // Arrange
-        (Category root, _, Category grandchild) = await SeedTreeAsync();
-
-        // Act & Assert: check each result before loading the next one, which could fill in what is missing
-        Category? loadedRoot = await _categoryRepository.GetAsync(root.Id, CancellationToken.None);
-        Assert.Equal("Gaming Laptops", loadedRoot?.SubCategories.Single().SubCategories.Single().Name);
-
-        Category? loadedGrandchild = await _categoryRepository.GetAsync(grandchild.Id, CancellationToken.None);
-        Assert.Equal("Electronics", loadedGrandchild?.ParentCategory?.ParentCategory?.Name);
+        Assert.Null(await _categoryRepository.GetAsync(Guid.NewGuid(), CancellationToken.None));
+        Assert.Equal((null, false), await _categoryRepository.DeleteAsync(Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None));
     }
 
-    [Fact]
-    public async Task GetAllAsyncLoadsRelativesFromOtherPages()
-    {
-        // Arrange
-        (Category root, Category child, Category grandchild) = await SeedTreeAsync();
+    // --- Helpers ---
 
-        // Act: one category per page, so its relatives are never on the same page
-        List<Category> categories = [];
-        for (int page = 1; page <= 3; page++)
+    // Every save gives a category a new version, so the one we read before is now outdated
+    private Task<int> ChangeAsSomeoneElseAsync(Guid id) =>
+        _dbContext.Categories.Where(x => x.Id == id).ExecuteUpdateAsync(
+            x => x.SetProperty(c => c.Name, "Their change").SetProperty(c => c.Version, Guid.NewGuid()),
+            CancellationToken.None);
+
+    // Leaves the relatives for the repository to load
+    private Task<Category> LoadWithoutRelativesAsync(Guid id) =>
+        _dbContext.Categories.SingleAsync(x => x.Id == id, CancellationToken.None);
+
+    private Task<Category> GetStoredAsync(Guid id) =>
+        _dbContext.Categories.AsNoTracking().SingleAsync(x => x.Id == id, CancellationToken.None);
+
+    private Task<List<string>> GetStoredNamesAsync() =>
+        _dbContext.Categories.OrderBy(x => x.CreatedAt).Select(x => x.Name).ToListAsync(CancellationToken.None);
+
+    // Follows the links in both directions. A loop fails the test instead of running forever
+    private static void AssertRelatives(Category category, string[] parents, string[] subcategories)
+    {
+        Assert.Equal(parents, Walk(category, x => x.ParentCategory));
+        Assert.Equal(subcategories, Walk(category, x => x.SubCategories.SingleOrDefault()));
+    }
+
+    private static List<string> Walk(Category category, Func<Category, Category?> next)
+    {
+        HashSet<Category> visited = [category];
+        List<string> names = [];
+
+        for (Category? current = next(category); current is not null; current = next(current))
         {
-            PagedResult<Category> result = await _categoryRepository.GetAllAsync(page, 1, CancellationToken.None);
-            Assert.Equal(3, result.TotalCount);
-            Assert.Equal(3, result.TotalPages);
-            categories.Add(Assert.Single(result.Items));
+            Assert.True(visited.Add(current), $"'{current.Name}' leads back to itself.");
+            names.Add(current.Name);
         }
 
-        // Assert
-        Dictionary<Guid, Category> byId = categories.ToDictionary(x => x.Id);
-        Assert.Equal(grandchild.Id, byId[root.Id].SubCategories.Single().SubCategories.Single().Id);
-        Assert.Equal(root.Id, byId[child.Id].ParentCategory?.Id);
-        Assert.Equal(root.Id, byId[grandchild.Id].ParentCategory?.ParentCategory?.Id);
+        return names;
     }
 }

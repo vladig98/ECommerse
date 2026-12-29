@@ -4,6 +4,7 @@ global using Confluent.Kafka.SyncOverAsync;
 global using Confluent.SchemaRegistry;
 global using Confluent.SchemaRegistry.Serdes;
 global using ECommerce.Catalog.Apis;
+global using ECommerce.Catalog.Attributes;
 global using ECommerce.Catalog.BackgroundServices;
 global using ECommerce.Catalog.Data;
 global using ECommerce.Catalog.Data.Configuration;
