@@ -3,7 +3,7 @@
 public class InventoryConsumerService(
     IServiceProvider serviceProvider,
     IMessageConsumer messageConsumer,
-    ILogger logger) : BackgroundService
+    ILogger<InventoryConsumerService> logger) : BackgroundService
 {
     private const string topic = "inventory";
     private const int MaxRetries = 5;
@@ -19,7 +19,7 @@ public class InventoryConsumerService(
 
     private async Task RunConsumerLoop(CancellationToken stoppingToken)
     {
-        logger.Information("Starting Inventory Consumer...");
+        logger.LogInformation("Starting Inventory Consumer...");
         messageConsumer.Subscribe(topic);
 
         int retryCount = 0;
@@ -54,7 +54,7 @@ public class InventoryConsumerService(
 
                     if (alreadyProcessed)
                     {
-                        logger.Debug("Skipping duplicate event {EventId}", pendingEvent.EventId);
+                        logger.LogDebug("Skipping duplicate event {EventId}", pendingEvent.EventId);
                         CommitAndReset(ref pendingEvent, ref retryCount);
                         continue;
                     }
@@ -75,7 +75,7 @@ public class InventoryConsumerService(
                     dbContext.ProcessedEvents.Add(new ProcessedEvent { Id = pendingEvent.EventId });
                     await dbContext.SaveChangesAsync(stoppingToken);
 
-                    logger.Debug("Successfully processed and committed event {EventId}", pendingEvent.EventId);
+                    logger.LogDebug("Successfully processed and committed event {EventId}", pendingEvent.EventId);
                     CommitAndReset(ref pendingEvent, ref retryCount);
                 }
                 catch (Exception ex)
@@ -84,7 +84,7 @@ public class InventoryConsumerService(
 
                     if (retryCount >= MaxRetries)
                     {
-                        logger.Error(ex, "Poison message detected {EventId} after {Max} retries. Routing to DLQ.", pendingEvent?.EventId, MaxRetries);
+                        logger.LogError(ex, "Poison message detected {EventId} after {Max} retries. Routing to DLQ.", pendingEvent?.EventId, MaxRetries);
 
                         await using AsyncServiceScope dlqScope = serviceProvider.CreateAsyncScope();
                         MainDbContext dlqContext = dlqScope.ServiceProvider.GetRequiredService<MainDbContext>();
@@ -111,7 +111,7 @@ public class InventoryConsumerService(
                     {
                         // Exponential backoff: 2, 4, 8, 16 seconds...
                         int backoffSeconds = (int)Math.Pow(2, retryCount);
-                        logger.Warning(ex, "Error processing inventory message. Retrying in {Delay} seconds...", backoffSeconds);
+                        logger.LogWarning(ex, "Error processing inventory message. Retrying in {Delay} seconds...", backoffSeconds);
                         await Task.Delay(TimeSpan.FromSeconds(backoffSeconds), stoppingToken);
                     }
                 }
@@ -119,7 +119,7 @@ public class InventoryConsumerService(
         }
         catch (OperationCanceledException)
         {
-            logger.Information("Inventory consumer cancellation requested.");
+            logger.LogInformation("Inventory consumer cancellation requested.");
         }
     }
 

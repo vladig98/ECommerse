@@ -4,7 +4,7 @@ public sealed class OutboxPublisherServiceTests : IDisposable
 {
     private readonly MainDbContext _dbContext;
     private readonly Mock<IMessageProducer> _producerMock;
-    private readonly Mock<ILogger> _loggerMock;
+    private readonly TestLogger<OutboxPublisherService> _logger = new();
     private readonly Mock<IServiceProvider> _serviceProviderMock;
     private readonly OutboxPublisherService _service;
 
@@ -16,7 +16,6 @@ public sealed class OutboxPublisherServiceTests : IDisposable
 
         _dbContext = new MainDbContext(options);
         _producerMock = new Mock<IMessageProducer>();
-        _loggerMock = new Mock<ILogger>();
         _serviceProviderMock = new Mock<IServiceProvider>();
 
         // Mock the IServiceScopeFactory hierarchy for CreateAsyncScope()
@@ -30,7 +29,7 @@ public sealed class OutboxPublisherServiceTests : IDisposable
         // Inject the In-Memory DbContext whenever the scope asks for it
         _serviceProviderMock.Setup(x => x.GetService(typeof(MainDbContext))).Returns(_dbContext);
 
-        _service = new OutboxPublisherService(_serviceProviderMock.Object, _producerMock.Object, _loggerMock.Object);
+        _service = new OutboxPublisherService(_serviceProviderMock.Object, _producerMock.Object, _logger);
     }
 
     public void Dispose()
@@ -127,13 +126,8 @@ public sealed class OutboxPublisherServiceTests : IDisposable
 
         // Assert
         // Verify the error was caught and logged (meaning the service didn't crash)
-        _loggerMock.Verify(x => x.Warning(
-            It.IsAny<Exception>(),
-            "Failed to process message {MessageId}. Retry {Count}/{Max}",
-            It.IsAny<Guid>(),
-            It.IsAny<int>(),
-            It.IsAny<int>()),
-            Times.AtLeastOnce);
+        Assert.Contains(_logger.Entries, x =>
+            x is { Level: LogLevel.Warning, Exception: TimeoutException } && x.Message.StartsWith("Failed to process message", StringComparison.Ordinal));
 
         // Verify the message was NOT deleted from the database
         int remainingMessages = await _dbContext.EventMessages.CountAsync(CancellationToken.None);

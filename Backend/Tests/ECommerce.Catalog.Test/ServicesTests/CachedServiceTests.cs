@@ -2,12 +2,12 @@
 
 // The same rules hold for all three cached services, so each test here runs once per service.
 // HybridCache is the real one. It keeps values in the memory of the app and in Redis, which FakeRedis replaces
-public abstract class CachedServiceTests<TDto> where TDto : class
+public abstract class CachedServiceTests<TCachedService, TDto> where TDto : class
 {
     protected const string Username = "testuser";
 
     private readonly FakeRedis _redis = new();
-    private readonly Mock<ILogger> _logger = new();
+    private readonly TestLogger<TCachedService> _logger = new();
 
     protected CachedServiceTests() => StartApp();
 
@@ -18,7 +18,7 @@ public abstract class CachedServiceTests<TDto> where TDto : class
     protected abstract Mock Service { get; }
     protected abstract string ItemKey { get; }
 
-    protected abstract void CreateCachedService(HybridCache cache, ILogger logger);
+    protected abstract void CreateCachedService(HybridCache cache, ILogger<TCachedService> logger);
     protected abstract TDto CreateItem(string name);
 
     // Every method of the mocked service returns this response
@@ -233,7 +233,7 @@ public abstract class CachedServiceTests<TDto> where TDto : class
         SetupItem("New item");
         AssertItem("New item", await WriteAsync(method));
 
-        Assert.Contains(_logger.Invocations, x => x.Method.Name == nameof(ILogger.Warning));
+        Assert.Contains(_logger.Entries, x => x.Level == LogLevel.Warning);
         await AssertNothingOldIsCachedAsync();
     }
 
@@ -289,7 +289,7 @@ public abstract class CachedServiceTests<TDto> where TDto : class
         services.AddSingleton<IDistributedCache>(_redis);
         services.AddHybridCache();
 
-        CreateCachedService(services.BuildServiceProvider().GetRequiredService<HybridCache>(), _logger.Object);
+        CreateCachedService(services.BuildServiceProvider().GetRequiredService<HybridCache>(), _logger);
     }
 
     // --- Asserts ---

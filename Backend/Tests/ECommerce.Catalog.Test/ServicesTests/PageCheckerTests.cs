@@ -3,8 +3,6 @@
 [Collection<PostgresCollection>]
 public sealed class PageCheckerTests(PostgresFixture postgres)
 {
-    private readonly Mock<ILogger> _logger = new() { DefaultValue = DefaultValue.Mock };
-
     [Theory]
     [InlineData(1, 10, true)]
     [InlineData(2, 10, true)]
@@ -20,7 +18,7 @@ public sealed class PageCheckerTests(PostgresFixture postgres)
         dbContext.AddRange(Enumerable.Range(1, 25).Select(x => new Category { Name = $"Category {x}", Slug = $"category-{x}" }));
         await dbContext.SaveChangesAsync(CancellationToken.None);
 
-        Assert.Equal(exists, await new PageChecker(dbContext, _logger.Object).ExistsAsync<Category>(pageNumber, pageSize, CancellationToken.None));
+        Assert.Equal(exists, await new PageChecker(dbContext, NullLogger<PageChecker>.Instance).ExistsAsync<Category>(pageNumber, pageSize, CancellationToken.None));
     }
 
     [Theory]
@@ -30,7 +28,7 @@ public sealed class PageCheckerTests(PostgresFixture postgres)
     {
         await using MainDbContext dbContext = await postgres.CreateEmptyDatabaseAsync();
 
-        Assert.Equal(exists, await new PageChecker(dbContext, _logger.Object).ExistsAsync<Product>(pageNumber, 10, CancellationToken.None));
+        Assert.Equal(exists, await new PageChecker(dbContext, NullLogger<PageChecker>.Instance).ExistsAsync<Product>(pageNumber, 10, CancellationToken.None));
     }
 
     // Otherwise pages that are still in the cache would fail too
@@ -40,6 +38,6 @@ public sealed class PageCheckerTests(PostgresFixture postgres)
         await using MainDbContext dbContext = new(new DbContextOptionsBuilder<MainDbContext>()
             .UseNpgsql("Host=127.0.0.1;Port=1;Timeout=1").Options);
 
-        Assert.True(await new PageChecker(dbContext, _logger.Object).ExistsAsync<Product>(99, 10, CancellationToken.None));
+        Assert.True(await new PageChecker(dbContext, NullLogger<PageChecker>.Instance).ExistsAsync<Product>(99, 10, CancellationToken.None));
     }
 }

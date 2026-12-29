@@ -3,7 +3,7 @@
 public class OutboxPublisherService(
     IServiceProvider serviceProvider,
     IMessageProducer messageProducer,
-    ILogger logger) : BackgroundService
+    ILogger<OutboxPublisherService> logger) : BackgroundService
 {
     private const string topic = "products";
     private const int MaxRetries = 5;
@@ -12,7 +12,7 @@ public class OutboxPublisherService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.Information("Starting Outbox Publisher...");
+        logger.LogInformation("Starting Outbox Publisher...");
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -61,7 +61,7 @@ public class OutboxPublisherService(
 
                         if (retries >= MaxRetries)
                         {
-                            logger.Error(ex, "Message {MessageId} failed {Max} times. Moving to DLQ.", msg.Id, MaxRetries);
+                            logger.LogError(ex, "Message {MessageId} failed {Max} times. Moving to DLQ.", msg.Id, MaxRetries);
                             await RouteSingleToDlqAsync(serviceProvider, msg, ex, stoppingToken);
 
                             successfullyProcessed.Add(msg);
@@ -69,7 +69,7 @@ public class OutboxPublisherService(
                         }
                         else
                         {
-                            logger.Warning(ex, "Failed to process message {MessageId}. Retry {Count}/{Max}", msg.Id, retries, MaxRetries);
+                            logger.LogWarning(ex, "Failed to process message {MessageId}. Retry {Count}/{Max}", msg.Id, retries, MaxRetries);
                             backoffDelaySeconds = (int)Math.Pow(2, retries);
                             break;
                         }
@@ -80,7 +80,7 @@ public class OutboxPublisherService(
                 {
                     dbContext.EventMessages.RemoveRange(successfullyProcessed);
                     await dbContext.SaveChangesAsync(stoppingToken);
-                    logger.Debug("Published and cleared {Count} outbox messages.", successfullyProcessed.Count);
+                    logger.LogDebug("Published and cleared {Count} outbox messages.", successfullyProcessed.Count);
                 }
 
                 if (backoffDelaySeconds > 0)

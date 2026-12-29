@@ -9,7 +9,6 @@ public sealed class ConstraintErrorTests(PostgresFixture postgres) : IAsyncLifet
 
     private readonly Category _category = new() { Name = "Laptops", Slug = "laptops" };
     private readonly VariantAttributeModel _red = new() { Name = "Color", Value = "Red" };
-    private readonly ILogger _logger = new Mock<ILogger> { DefaultValue = DefaultValue.Mock }.Object;
 
     private CreateProductDto _laptop = null!;
     private MainDbContext _dbContext = null!;
@@ -58,7 +57,7 @@ public sealed class ConstraintErrorTests(PostgresFixture postgres) : IAsyncLifet
     public async Task CategoryWithInvalidValueIsRejected(string problem, ErrorCodes code)
     {
         CreateCategoryDto phones = problem == "slug" ? new("Phones", "laptops") : new("Phones", "phones", Guid.NewGuid());
-        CategoryService service = new(new CategoryRepository(_dbContext, _logger), _logger);
+        CategoryService service = new(new CategoryRepository(_dbContext, NullLogger<CategoryRepository>.Instance), NullLogger<CategoryService>.Instance);
 
         Assert.Equal(code, (await service.CreateAsync(Username, phones, CancellationToken.None)).Code);
     }
@@ -82,7 +81,9 @@ public sealed class ConstraintErrorTests(PostgresFixture postgres) : IAsyncLifet
     }
 
     private Task<ApiResponse<ProductDto>> CreateAsync(CreateProductDto dto) =>
-        new ProductService(new ProductsRepository(_dbContext, _logger), _logger).CreateAsync(Username, dto, CancellationToken.None);
+        new ProductService(new ProductsRepository(_dbContext, NullLogger<ProductsRepository>.Instance), NullLogger<ProductService>.Instance)
+            .CreateAsync(Username, dto, CancellationToken.None);
 
-    private VariantAttributeService CreateAttributeService() => new(new VariantAttributeRepository(_dbContext, _logger), _logger);
+    private VariantAttributeService CreateAttributeService() =>
+        new(new VariantAttributeRepository(_dbContext, NullLogger<VariantAttributeRepository>.Instance), NullLogger<VariantAttributeService>.Instance);
 }

@@ -4,7 +4,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
 {
     private readonly MainDbContext _dbContext;
     private readonly Mock<IMessageConsumer> _consumerMock;
-    private readonly Mock<ILogger> _loggerMock;
+    private readonly TestLogger<InventoryConsumerService> _logger = new();
     private readonly Mock<IServiceProvider> _serviceProviderMock;
     private readonly InventoryConsumerService _service;
 
@@ -16,7 +16,6 @@ public sealed class InventoryConsumerServiceTests : IDisposable
 
         _dbContext = new MainDbContext(options);
         _consumerMock = new Mock<IMessageConsumer>();
-        _loggerMock = new Mock<ILogger>();
         _serviceProviderMock = new Mock<IServiceProvider>();
 
         // Mock the IServiceScopeFactory hierarchy
@@ -30,7 +29,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
         // Inject the In-Memory DbContext
         _serviceProviderMock.Setup(x => x.GetService(typeof(MainDbContext))).Returns(_dbContext);
 
-        _service = new InventoryConsumerService(_serviceProviderMock.Object, _consumerMock.Object, _loggerMock.Object);
+        _service = new InventoryConsumerService(_serviceProviderMock.Object, _consumerMock.Object, _logger);
 
         // Pre-warm EF Core to force model compilation immediately, eliminating cold-start timeouts
         _dbContext.Database.EnsureCreated();
@@ -112,7 +111,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
 
         // Assert
         _consumerMock.Verify(x => x.Commit(), Times.Once);
-        _loggerMock.Verify(x => x.Debug("Skipping duplicate event {EventId}", eventId), Times.Once);
+        Assert.Single(_logger.Entries, x => x.Level == LogLevel.Debug && x.Message == $"Skipping duplicate event {eventId}");
     }
 
     [Fact]
@@ -136,7 +135,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
 
         // Assert
         _consumerMock.Verify(x => x.Commit(), Times.Once);
-        _loggerMock.Verify(x => x.Debug(It.Is<string>(s => s.Contains("Successfully processed")), It.IsAny<object[]>()), Times.Never);
+        Assert.DoesNotContain(_logger.Entries, x => x.Message.Contains("Successfully processed", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -159,7 +158,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
         await _service.StopAsync(CancellationToken.None);
 
         // Assert: Casting failure should be caught by the general exception handler and trigger exponential backoff
-        _loggerMock.Verify(x => x.Warning(It.IsAny<Exception>(), "Error processing inventory message. Retrying in {Delay} seconds...", It.IsAny<int>()), Times.AtLeastOnce);
+        Assert.Contains(_logger.Entries, x => x.Level == LogLevel.Warning && x.Exception is not null && x.Message.StartsWith("Error processing inventory message", StringComparison.Ordinal));
         _consumerMock.Verify(x => x.Commit(), Times.Never);
     }
 
@@ -185,8 +184,8 @@ public sealed class InventoryConsumerServiceTests : IDisposable
         await cts.CancelAsync();
         await _service.StopAsync(CancellationToken.None);
 
-        // Assert: We now verify the new Serilog Warning for exponential backoff instead of the old hardcoded Error
-        _loggerMock.Verify(x => x.Warning(It.IsAny<Exception>(), "Error processing inventory message. Retrying in {Delay} seconds...", It.IsAny<int>()), Times.AtLeastOnce);
+        // Assert: The failure is logged as a warning, because the message is retried
+        Assert.Contains(_logger.Entries, x => x.Level == LogLevel.Warning && x.Exception is not null && x.Message.StartsWith("Error processing inventory message", StringComparison.Ordinal));
         _consumerMock.Verify(x => x.Commit(), Times.Never);
     }
 }

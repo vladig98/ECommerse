@@ -3,13 +3,11 @@
 public class CachedCategoryService(
     [FromKeyedServices(KeyedServices.CategoryService)] ICategoryService categoryService,
     HybridCache hybridCache,
-    ILogger logger) : ICategoryService
+    ILogger<CachedCategoryService> logger) : ICategoryService
 {
     private static readonly CompositeFormat CategoryKeyFormat = CompositeFormat.Parse(CacheKeys.CategoryKey);
 
     private static readonly CompositeFormat PaginatedCategoriesFormat = CompositeFormat.Parse(CacheKeys.PaginatedCategories);
-
-    private readonly ILogger _logger = logger.ForContext<CachedCategoryService>();
 
     public async Task<ApiResponse<CategoryDto>> CreateAsync(string username, CreateCategoryDto dto, CancellationToken token)
     {
@@ -36,7 +34,7 @@ public class CachedCategoryService(
         }
         catch (Exception ex)
         {
-            _logger.Warning(ex, "Failed to update cache for Category '{CategoryId}'", categoryDto.Id);
+            logger.LogWarning(ex, "Failed to update cache for Category '{CategoryId}'", categoryDto.Id);
         }
 
         return response;
@@ -62,7 +60,7 @@ public class CachedCategoryService(
         }
         catch (Exception ex)
         {
-            _logger.Warning(ex, "Failed to update cache for Category '{CategoryId}'", categoryDto.Id);
+            logger.LogWarning(ex, "Failed to update cache for Category '{CategoryId}'", categoryDto.Id);
         }
 
         return response;
@@ -151,7 +149,7 @@ public class CachedCategoryService(
         }
         catch (Exception ex)
         {
-            _logger.Warning(ex, "Failed to update cache for Category '{CategoryId}'", categoryDto.Id);
+            logger.LogWarning(ex, "Failed to update cache for Category '{CategoryId}'", categoryDto.Id);
         }
 
         return response;

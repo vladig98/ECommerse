@@ -13,11 +13,8 @@ public sealed class VariantAttributeRepositoryTests(PostgresFixture postgres) : 
 
     public async ValueTask InitializeAsync()
     {
-        Mock<ILogger> logger = new();
-        logger.Setup(x => x.ForContext<VariantAttributeRepository>()).Returns(logger.Object);
-
         _dbContext = await postgres.CreateEmptyDatabaseAsync();
-        _repository = new VariantAttributeRepository(_dbContext, logger.Object);
+        _repository = new VariantAttributeRepository(_dbContext, NullLogger<VariantAttributeRepository>.Instance);
 
         // Saved one by one, so that Blue is the newest
         await SaveAsync(_red);

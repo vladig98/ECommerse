@@ -14,11 +14,8 @@ public sealed class CategoryRepositoryTests(PostgresFixture postgres) : IAsyncLi
     // Every test starts with only the tree
     public async ValueTask InitializeAsync()
     {
-        Mock<ILogger> logger = new();
-        logger.Setup(x => x.ForContext<CategoryRepository>()).Returns(logger.Object);
-
         _dbContext = await postgres.CreateEmptyDatabaseAsync();
-        _categoryRepository = new CategoryRepository(_dbContext, logger.Object);
+        _categoryRepository = new CategoryRepository(_dbContext, NullLogger<CategoryRepository>.Instance);
 
         foreach (string name in Tree)
         {

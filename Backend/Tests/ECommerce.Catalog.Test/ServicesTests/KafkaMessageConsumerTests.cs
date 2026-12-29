@@ -3,14 +3,13 @@
 public sealed class KafkaMessageConsumerTests : IDisposable
 {
     private readonly Mock<IConsumer<Ignore, ISpecificRecord>> _kafkaConsumerMock;
-    private readonly Mock<ILogger> _loggerMock;
+    private readonly TestLogger<KafkaMessageConsumer> _logger = new();
     private readonly KafkaMessageConsumer _consumerService;
 
     public KafkaMessageConsumerTests()
     {
         _kafkaConsumerMock = new Mock<IConsumer<Ignore, ISpecificRecord>>();
-        _loggerMock = new Mock<ILogger>();
-        _consumerService = new KafkaMessageConsumer(_kafkaConsumerMock.Object, _loggerMock.Object);
+        _consumerService = new KafkaMessageConsumer(_kafkaConsumerMock.Object, _logger);
     }
 
     [Fact]
@@ -118,7 +117,7 @@ public sealed class KafkaMessageConsumerTests : IDisposable
         // Assert
         Assert.NotNull(result);
         Assert.NotEqual(Guid.Empty, result.EventId);
-        _loggerMock.Verify(x => x.Warning(It.Is<string>(s => s.Contains("invalid 'eventId' format"))), Times.Once);
+        Assert.Single(_logger.Entries, x => x.Level == LogLevel.Warning && x.Message.Contains("invalid 'eventId' format", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -133,7 +132,7 @@ public sealed class KafkaMessageConsumerTests : IDisposable
 
         // Assert
         Assert.Null(result);
-        _loggerMock.Verify(x => x.Error(It.IsAny<ConsumeException>(), It.IsAny<string>()), Times.Once);
+        Assert.Single(_logger.Entries, x => x is { Level: LogLevel.Error, Exception: ConsumeException });
     }
 
     [Fact]

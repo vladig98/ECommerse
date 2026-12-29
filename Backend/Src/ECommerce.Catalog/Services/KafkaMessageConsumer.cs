@@ -1,9 +1,8 @@
 ﻿namespace ECommerce.Catalog.Services;
 
-public class KafkaMessageConsumer(IConsumer<Ignore, ISpecificRecord> consumer, ILogger logger) : IMessageConsumer
+public class KafkaMessageConsumer(IConsumer<Ignore, ISpecificRecord> consumer, ILogger<KafkaMessageConsumer> logger) : IMessageConsumer
 {
     private readonly IConsumer<Ignore, ISpecificRecord> _consumer = consumer;
-    private readonly ILogger _logger = logger;
     private ConsumeResult<Ignore, ISpecificRecord>? _lastResult;
 
     public void Subscribe(string topic)
@@ -28,7 +27,7 @@ public class KafkaMessageConsumer(IConsumer<Ignore, ISpecificRecord> consumer, I
             {
                 if (!Guid.TryParse(Encoding.UTF8.GetString(idBytes), out Guid parsedId))
                 {
-                    _logger.Warning("Message received with an invalid 'eventId' format.");
+                    logger.LogWarning("Message received with an invalid 'eventId' format.");
                 }
                 else
                 {
@@ -42,7 +41,7 @@ public class KafkaMessageConsumer(IConsumer<Ignore, ISpecificRecord> consumer, I
         }
         catch (ConsumeException ex)
         {
-            _logger.Error(ex, "Kafka consume error or Schema Registry deserialization failure.");
+            logger.LogError(ex, "Kafka consume error or Schema Registry deserialization failure.");
             return null;
         }
     }

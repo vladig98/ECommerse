@@ -1,4 +1,6 @@
-﻿namespace ECommerce.Catalog.Extensions;
+﻿using Serilog;
+
+namespace ECommerce.Catalog.Extensions;
 
 public static class WebBuilderExtensions
 {
@@ -160,7 +162,6 @@ public static class WebBuilderExtensions
         public WebApplicationBuilder ConfigureSerilog()
         {
             builder.Services.AddSerilog();
-            builder.Services.AddSingleton(Log.Logger);
 
             return builder;
         }

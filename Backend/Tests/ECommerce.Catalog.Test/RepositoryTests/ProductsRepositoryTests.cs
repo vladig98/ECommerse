@@ -454,10 +454,7 @@ public sealed class ProductsRepositoryTests(PostgresFixture postgres) : IAsyncLi
 
     private static ProductsRepository CreateRepository(MainDbContext dbContext)
     {
-        Mock<ILogger> logger = new();
-        logger.Setup(x => x.ForContext<ProductsRepository>()).Returns(logger.Object);
-
-        return new ProductsRepository(dbContext, logger.Object);
+        return new ProductsRepository(dbContext, NullLogger<ProductsRepository>.Instance);
     }
 
     private Product CreateProduct(string slug, List<CreateProductMediaDto>? media = null, List<CreateProductVariantDto>? variants = null) =>

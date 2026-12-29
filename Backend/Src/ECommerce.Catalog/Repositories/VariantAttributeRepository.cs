@@ -2,13 +2,11 @@
 
 public class VariantAttributeRepository(
     MainDbContext dbContext,
-    ILogger logger) : IVariantAttributeRepository
+    ILogger<VariantAttributeRepository> logger) : IVariantAttributeRepository
 {
-    private readonly ILogger _logger = logger.ForContext<VariantAttributeRepository>();
-
     public async Task<VariantAttributeModel> AddAsync(VariantAttributeModel attribute, CancellationToken token)
     {
-        _logger.Debug("Executing INSERT for new Variant Attribute in database.");
+        logger.LogDebug("Executing INSERT for new Variant Attribute in database.");
 
         dbContext.VariantAttributes.Add(attribute);
         await dbContext.SaveChangesAsync(token);
@@ -21,11 +19,11 @@ public class VariantAttributeRepository(
         VariantAttributeModel? attribute = await GetAsync(id, token);
         if (attribute is null)
         {
-            _logger.Debug("Variant Attribute '{AttributeId}' not found during DELETE.", id);
+            logger.LogDebug("Variant Attribute '{AttributeId}' not found during DELETE.", id);
             return attribute;
         }
 
-        _logger.Debug("Executing DELETE for Variant Attribute '{AttributeId}' in database.", id);
+        logger.LogDebug("Executing DELETE for Variant Attribute '{AttributeId}' in database.", id);
 
         dbContext.Entry(attribute).Property(p => p.Version).OriginalValue = version;
         dbContext.VariantAttributes.Remove(attribute);
@@ -37,7 +35,7 @@ public class VariantAttributeRepository(
 
     public async Task<PagedResult<VariantAttributeModel>> GetAllAsync(int pageNumber = 1, int itemsPerPage = 100, CancellationToken token = default)
     {
-        _logger.Debug("Executing COUNT and SELECT for paginated Variant Attributes.");
+        logger.LogDebug("Executing COUNT and SELECT for paginated Variant Attributes.");
 
         int totalCount = await dbContext.VariantAttributes.CountAsync(token);
         int totalPages = (int)Math.Ceiling(totalCount / (double)itemsPerPage);
@@ -57,7 +55,7 @@ public class VariantAttributeRepository(
 
     public async Task<VariantAttributeModel?> GetAsync(Guid id, CancellationToken token)
     {
-        _logger.Debug("Executing SELECT for Variant Attribute '{AttributeId}'.", id);
+        logger.LogDebug("Executing SELECT for Variant Attribute '{AttributeId}'.", id);
 
         return await dbContext.VariantAttributes
                 .FirstOrDefaultAsync(x => x.Id == id, cancellationToken: token);
@@ -65,7 +63,7 @@ public class VariantAttributeRepository(
 
     public async Task UpdateAsync(VariantAttributeModel attribute, Guid version, CancellationToken token)
     {
-        _logger.Debug("Executing UPDATE for Variant Attribute '{AttributeId}' in database.", attribute.Id);
+        logger.LogDebug("Executing UPDATE for Variant Attribute '{AttributeId}' in database.", attribute.Id);
 
         dbContext.Entry(attribute).Property(p => p.Version).OriginalValue = version;
         await dbContext.SaveChangesAsync(token);

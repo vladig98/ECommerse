@@ -1,6 +1,6 @@
 ﻿namespace ECommerce.Catalog.Test.ServicesTests;
 
-public sealed class CachedProductServiceTests : CachedServiceTests<ProductDto>
+public sealed class CachedProductServiceTests : CachedServiceTests<CachedProductService, ProductDto>
 {
     private readonly CreateProductDto _createDto = new("Laptop", "laptop", null, null, true, Id, [], []);
     private readonly UpdateProductDto _updateDto = new("Laptop", "laptop", null, null, true, Id, [], []);
@@ -11,11 +11,8 @@ public sealed class CachedProductServiceTests : CachedServiceTests<ProductDto>
     protected override Mock Service => _service;
     protected override string ItemKey => $"Product:Id:{Id}";
 
-    protected override void CreateCachedService(HybridCache cache, ILogger logger)
-    {
-        Mock.Get(logger).Setup(x => x.ForContext<CachedProductService>()).Returns(logger);
+    protected override void CreateCachedService(HybridCache cache, ILogger<CachedProductService> logger) =>
         _cachedService = new CachedProductService(_service.Object, cache, logger);
-    }
 
     protected override ProductDto CreateItem(string name) => new Product
     {

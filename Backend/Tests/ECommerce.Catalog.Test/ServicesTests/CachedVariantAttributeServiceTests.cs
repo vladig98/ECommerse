@@ -1,6 +1,6 @@
 ﻿namespace ECommerce.Catalog.Test.ServicesTests;
 
-public sealed class CachedVariantAttributeServiceTests : CachedServiceTests<VariantAttributeDto>
+public sealed class CachedVariantAttributeServiceTests : CachedServiceTests<CachedVariantAttributeService, VariantAttributeDto>
 {
     private readonly CreateVariantAttributeDto _createDto = new("Color", "Red");
     private readonly UpdateVariantAttributeDto _updateDto = new("Color", "Red");
@@ -11,11 +11,8 @@ public sealed class CachedVariantAttributeServiceTests : CachedServiceTests<Vari
     protected override Mock Service => _service;
     protected override string ItemKey => $"Attribute:Id:{Id}";
 
-    protected override void CreateCachedService(HybridCache cache, ILogger logger)
-    {
-        Mock.Get(logger).Setup(x => x.ForContext<CachedVariantAttributeService>()).Returns(logger);
+    protected override void CreateCachedService(HybridCache cache, ILogger<CachedVariantAttributeService> logger) =>
         _cachedService = new CachedVariantAttributeService(_service.Object, cache, logger);
-    }
 
     protected override VariantAttributeDto CreateItem(string name) => new VariantAttributeModel { Id = Id, Name = name, Value = "Red" }.ToDto();
 

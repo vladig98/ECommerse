@@ -3,13 +3,11 @@
 public class CachedProductService(
     [FromKeyedServices(KeyedServices.ProductService)] IProductService productService,
     HybridCache hybridCache,
-    ILogger logger) : IProductService
+    ILogger<CachedProductService> logger) : IProductService
 {
     private static readonly CompositeFormat ProductKeyFormat = CompositeFormat.Parse(CacheKeys.ProductKey);
 
     private static readonly CompositeFormat PaginatedProductsFormat = CompositeFormat.Parse(CacheKeys.PaginatedProducts);
-
-    private readonly ILogger _logger = logger.ForContext<CachedProductService>();
 
     public async Task<ApiResponse<ProductDto>> CreateAsync(string username, CreateProductDto dto, CancellationToken token)
     {
@@ -32,7 +30,7 @@ public class CachedProductService(
         }
         catch (Exception ex)
         {
-            _logger.Warning(ex, "Failed to update cache for Product '{ProductId}'", productDto.Id);
+            logger.LogWarning(ex, "Failed to update cache for Product '{ProductId}'", productDto.Id);
         }
 
         return response;
@@ -57,7 +55,7 @@ public class CachedProductService(
         }
         catch (Exception ex)
         {
-            _logger.Warning(ex, "Failed to update cache for Product '{ProductId}'", productDto.Id);
+            logger.LogWarning(ex, "Failed to update cache for Product '{ProductId}'", productDto.Id);
         }
 
         return response;
@@ -142,7 +140,7 @@ public class CachedProductService(
         }
         catch (Exception ex)
         {
-            _logger.Warning(ex, "Failed to update cache for Product '{ProductId}'", productDto.Id);
+            logger.LogWarning(ex, "Failed to update cache for Product '{ProductId}'", productDto.Id);
         }
 
         return response;

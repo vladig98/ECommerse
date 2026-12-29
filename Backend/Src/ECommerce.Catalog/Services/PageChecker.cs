@@ -2,10 +2,8 @@
 
 public class PageChecker(
     MainDbContext dbContext,
-    ILogger logger) : IPageChecker
+    ILogger<PageChecker> logger) : IPageChecker
 {
-    private readonly ILogger _logger = logger.ForContext<PageChecker>();
-
     /// <inheritdoc />
     public async Task<bool> ExistsAsync<T>(int pageNumber, int pageSize, CancellationToken token) where T : BaseModel
     {
@@ -25,7 +23,7 @@ public class PageChecker(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // The page can still be in the cache. If it isn't, the service returns the error
-            _logger.Warning(ex, "Failed to check whether page {PageNumber} of '{EntityType}' exists", pageNumber, typeof(T).Name);
+            logger.LogWarning(ex, "Failed to check whether page {PageNumber} of '{EntityType}' exists", pageNumber, typeof(T).Name);
             return true;
         }
     }

@@ -3,13 +3,11 @@
 public class CachedVariantAttributeService(
     [FromKeyedServices(KeyedServices.AttributeService)] IVariantAttributeService variantService,
     HybridCache hybridCache,
-    ILogger logger) : IVariantAttributeService
+    ILogger<CachedVariantAttributeService> logger) : IVariantAttributeService
 {
     private static readonly CompositeFormat CategoryAttributeFormat = CompositeFormat.Parse(CacheKeys.AttributeKey);
 
     private static readonly CompositeFormat PaginatedAttributesFormat = CompositeFormat.Parse(CacheKeys.PaginatedAttributes);
-
-    private readonly ILogger _logger = logger.ForContext<CachedVariantAttributeService>();
 
     public async Task<ApiResponse<VariantAttributeDto>> CreateAsync(string username, CreateVariantAttributeDto dto, CancellationToken token)
     {
@@ -29,7 +27,7 @@ public class CachedVariantAttributeService(
         }
         catch (Exception ex)
         {
-            _logger.Warning(ex, "Failed to update cache for Attribute '{attributeId}'", attributeDto.Id);
+            logger.LogWarning(ex, "Failed to update cache for Attribute '{attributeId}'", attributeDto.Id);
         }
 
         return response;
@@ -55,7 +53,7 @@ public class CachedVariantAttributeService(
         }
         catch (Exception ex)
         {
-            _logger.Warning(ex, "Failed to update cache for Attribute '{attributeId}'", attributeDto.Id);
+            logger.LogWarning(ex, "Failed to update cache for Attribute '{attributeId}'", attributeDto.Id);
         }
 
         return response;
@@ -140,7 +138,7 @@ public class CachedVariantAttributeService(
         }
         catch (Exception ex)
         {
-            _logger.Warning(ex, "Failed to update cache for Attribute '{attributeId}'", attributeDto.Id);
+            logger.LogWarning(ex, "Failed to update cache for Attribute '{attributeId}'", attributeDto.Id);
         }
 
         return response;

@@ -2,13 +2,11 @@
 
 public class CategoryRepository(
     MainDbContext dbContext,
-    ILogger logger) : ICategoryRepository
+    ILogger<CategoryRepository> logger) : ICategoryRepository
 {
-    private readonly ILogger _logger = logger.ForContext<CategoryRepository>();
-
     public async Task<Category> AddAsync(Category category, CancellationToken token)
     {
-        _logger.Debug("Executing INSERT for new Category in database.");
+        logger.LogDebug("Executing INSERT for new Category in database.");
 
         dbContext.Categories.Add(category);
         await dbContext.SaveChangesAsync(token);
@@ -24,18 +22,18 @@ public class CategoryRepository(
         Category? category = await GetAsync(id, token);
         if (category is null)
         {
-            _logger.Debug("Category '{CategoryId}' not found during DELETE.", id);
+            logger.LogDebug("Category '{CategoryId}' not found during DELETE.", id);
             return (category, false);
         }
 
         if (await dbContext.Categories.AnyAsync(x => x.ParentCategoryId == id, token) ||
             await dbContext.Products.AnyAsync(x => x.CategoryId == id, token))
         {
-            _logger.Debug("Category '{CategoryId}' still has subcategories or products, skipping DELETE.", id);
+            logger.LogDebug("Category '{CategoryId}' still has subcategories or products, skipping DELETE.", id);
             return (null, true);
         }
 
-        _logger.Debug("Executing DELETE for Category '{CategoryId}' in database.", id);
+        logger.LogDebug("Executing DELETE for Category '{CategoryId}' in database.", id);
 
         dbContext.Entry(category).Property(p => p.Version).OriginalValue = version;
         dbContext.Categories.Remove(category);
@@ -47,7 +45,7 @@ public class CategoryRepository(
 
     public async Task<PagedResult<Category>> GetAllAsync(int pageNumber = 1, int itemsPerPage = 100, CancellationToken token = default)
     {
-        _logger.Debug("Executing SELECT for all Categories to build a page.");
+        logger.LogDebug("Executing SELECT for all Categories to build a page.");
 
         // Include only goes one level deep, so load every category and link them in memory
         List<Category> categories = await dbContext.Categories
@@ -71,7 +69,7 @@ public class CategoryRepository(
 
     public async Task<Category?> GetAsync(Guid id, CancellationToken token)
     {
-        _logger.Debug("Executing SELECT for Category '{CategoryId}'.", id);
+        logger.LogDebug("Executing SELECT for Category '{CategoryId}'.", id);
 
         // Tracking every category lets EF link all the ancestors and descendants
         await dbContext.Categories.LoadAsync(token);
@@ -81,7 +79,7 @@ public class CategoryRepository(
 
     public async Task<Category> UpdateAsync(Category category, Guid version, CancellationToken token)
     {
-        _logger.Debug("Executing UPDATE for Category '{CategoryId}' in database.", category.Id);
+        logger.LogDebug("Executing UPDATE for Category '{CategoryId}' in database.", category.Id);
 
         dbContext.Entry(category).Property(p => p.Version).OriginalValue = version;
         await dbContext.SaveChangesAsync(token);
@@ -94,7 +92,7 @@ public class CategoryRepository(
 
     public async Task<bool> WouldCreateCycleAsync(Guid categoryId, Guid? newParentId, CancellationToken token)
     {
-        _logger.Debug("Checking the ancestors of '{ParentCategoryId}' for Category '{CategoryId}'.", newParentId, categoryId);
+        logger.LogDebug("Checking the ancestors of '{ParentCategoryId}' for Category '{CategoryId}'.", newParentId, categoryId);
 
         // Stops the walk if the stored data already contains a cycle
         HashSet<Guid> visited = [];

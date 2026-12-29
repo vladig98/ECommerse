@@ -1,4 +1,6 @@
-﻿namespace ECommerce.Catalog.Extensions;
+﻿using Serilog;
+
+namespace ECommerce.Catalog.Extensions;
 
 public static class WebApplicationExtensions
 {

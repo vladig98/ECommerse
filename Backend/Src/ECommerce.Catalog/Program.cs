@@ -1,3 +1,5 @@
+using Serilog;
+
 string environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production";
 
 IConfigurationRoot configuration = new ConfigurationBuilder()

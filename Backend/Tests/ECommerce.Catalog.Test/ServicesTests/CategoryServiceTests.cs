@@ -23,9 +23,7 @@ public sealed class CategoryServiceTests
         _repository.Setup(x => x.DeleteAsync(_category.Id, _version, It.IsAny<CancellationToken>()))
             .ReturnsAsync((_category, false));
 
-        Mock<ILogger> logger = new();
-        logger.Setup(x => x.ForContext<CategoryService>()).Returns(logger.Object);
-        _service = new CategoryService(_repository.Object, logger.Object);
+        _service = new CategoryService(_repository.Object, NullLogger<CategoryService>.Instance);
     }
 
     // --- Happy flows ---

@@ -20,9 +20,7 @@ public sealed class VariantAttributeServiceTests
         _repository.Setup(x => x.DeleteAsync(_red.Id, _version, It.IsAny<CancellationToken>()))
             .ReturnsAsync(_red);
 
-        Mock<ILogger> logger = new();
-        logger.Setup(x => x.ForContext<VariantAttributeService>()).Returns(logger.Object);
-        _service = new VariantAttributeService(_repository.Object, logger.Object);
+        _service = new VariantAttributeService(_repository.Object, NullLogger<VariantAttributeService>.Instance);
     }
 
     // --- Happy flows ---

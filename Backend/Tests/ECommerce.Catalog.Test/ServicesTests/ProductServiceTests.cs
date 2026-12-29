@@ -40,9 +40,7 @@ public sealed class ProductServiceTests
         _repository.Setup(x => x.DeleteAsync(_laptop.Id, _version, It.IsAny<CancellationToken>()))
             .ReturnsAsync(_laptop);
 
-        Mock<ILogger> logger = new();
-        logger.Setup(x => x.ForContext<ProductService>()).Returns(logger.Object);
-        _service = new ProductService(_repository.Object, logger.Object);
+        _service = new ProductService(_repository.Object, NullLogger<ProductService>.Instance);
     }
 
     // --- Happy flows ---

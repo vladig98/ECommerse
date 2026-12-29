@@ -87,19 +87,11 @@ public sealed class ProductServiceConcurrencyTests(PostgresFixture postgres) : I
             repository.Setup(x => x.UpdateAsync(It.IsAny<Product>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .Returns((Product product, Guid version, CancellationToken token) => realRepository.UpdateAsync(product, version, token));
 
-            ProductService service = new(repository.Object, CreateLogger<ProductService>());
+            ProductService service = new(repository.Object, NullLogger<ProductService>.Instance);
 
             return await service.UpdateAsync("testuser", _laptop.Id, _laptop.Version, dto, CancellationToken.None);
         }
     }
 
-    private static ProductsRepository CreateRepository(MainDbContext dbContext) => new(dbContext, CreateLogger<ProductsRepository>());
-
-    private static ILogger CreateLogger<T>()
-    {
-        Mock<ILogger> logger = new();
-        logger.Setup(x => x.ForContext<T>()).Returns(logger.Object);
-
-        return logger.Object;
-    }
+    private static ProductsRepository CreateRepository(MainDbContext dbContext) => new(dbContext, NullLogger<ProductsRepository>.Instance);
 }

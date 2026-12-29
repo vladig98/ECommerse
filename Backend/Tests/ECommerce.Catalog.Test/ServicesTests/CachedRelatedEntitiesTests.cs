@@ -214,19 +214,18 @@ public sealed class CachedRelatedEntitiesTests(PostgresFixture postgres) : IAsyn
     // Every request in the real app gets new services and a new context too. Only the cache is shared
     private Services CreateServices(bool isCached)
     {
-        Mock<ILogger> logger = new() { DefaultValue = DefaultValue.Mock };
         MainDbContext dbContext = postgres.CreateContext();
         _dbContexts.Add(dbContext);
 
         Services services = new(
-            new ProductService(new ProductsRepository(dbContext, logger.Object), logger.Object),
-            new CategoryService(new CategoryRepository(dbContext, logger.Object), logger.Object),
-            new VariantAttributeService(new VariantAttributeRepository(dbContext, logger.Object), logger.Object));
+            new ProductService(new ProductsRepository(dbContext, NullLogger<ProductsRepository>.Instance), NullLogger<ProductService>.Instance),
+            new CategoryService(new CategoryRepository(dbContext, NullLogger<CategoryRepository>.Instance), NullLogger<CategoryService>.Instance),
+            new VariantAttributeService(new VariantAttributeRepository(dbContext, NullLogger<VariantAttributeRepository>.Instance), NullLogger<VariantAttributeService>.Instance));
 
         return !isCached ? services : new Services(
-            new CachedProductService(services.Products, _cache, logger.Object),
-            new CachedCategoryService(services.Categories, _cache, logger.Object),
-            new CachedVariantAttributeService(services.Attributes, _cache, logger.Object));
+            new CachedProductService(services.Products, _cache, NullLogger<CachedProductService>.Instance),
+            new CachedCategoryService(services.Categories, _cache, NullLogger<CachedCategoryService>.Instance),
+            new CachedVariantAttributeService(services.Attributes, _cache, NullLogger<CachedVariantAttributeService>.Instance));
     }
 
     private static Product CreateProduct(
