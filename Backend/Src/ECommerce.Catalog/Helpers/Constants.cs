@@ -19,6 +19,7 @@ public static class Constants
 
     public const int ProductMediaUrlMaxLength = 2048;
     public const int ProductMediaAltTextMaxLength = 255;
+    public const int ProductMediaMinDisplayOrder = 0;
 
     public const int ProductVariantSkuMaxLength = 50;
     public const int ProductVariantGtinMaxLength = 14;

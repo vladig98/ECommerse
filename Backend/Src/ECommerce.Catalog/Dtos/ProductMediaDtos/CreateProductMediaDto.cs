@@ -4,6 +4,7 @@ public sealed record class CreateProductMediaDto
 (
     [Required(AllowEmptyStrings = false)]
     [StringLength(Constants.ProductMediaUrlMaxLength)]
+    [WebUrl]
     string Url,
 
     [StringLength(Constants.ProductMediaAltTextMaxLength)]
@@ -12,6 +13,7 @@ public sealed record class CreateProductMediaDto
     [EnumDataType(typeof(MediaType))]
     MediaType Type,
 
+    [Range(Constants.ProductMediaMinDisplayOrder, int.MaxValue)]
     int DisplayOrder,
 
     bool IsPrimary

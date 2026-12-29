@@ -14,5 +14,6 @@ public sealed record class CreateProductVariantDto
 
     List<CreateProductMediaDto> Media,
 
+    [NoDuplicates]
     List<Guid> Attributes
 );

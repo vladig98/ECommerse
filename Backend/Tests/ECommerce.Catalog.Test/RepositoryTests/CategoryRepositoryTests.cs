@@ -322,13 +322,12 @@ public sealed class CategoryRepositoryTests : IDisposable
         // Arrange
         (Category root, _, Category grandchild) = await SeedTreeAsync();
 
-        // Act
-        CategoryDto? rootDto = (await _categoryRepository.GetAsync(root.Id, CancellationToken.None)).ToDto();
-        CategoryDto? grandchildDto = (await _categoryRepository.GetAsync(grandchild.Id, CancellationToken.None)).ToDto();
+        // Act & Assert: check each result before loading the next one, which could fill in what is missing
+        Category? loadedRoot = await _categoryRepository.GetAsync(root.Id, CancellationToken.None);
+        Assert.Equal("Gaming Laptops", loadedRoot?.SubCategories.Single().SubCategories.Single().Name);
 
-        // Assert
-        Assert.Equal("Gaming Laptops", rootDto?.SubCategories.Single().SubCategories.Single().Name);
-        Assert.Equal("Electronics", grandchildDto?.ParentCategory?.ParentCategory?.Name);
+        Category? loadedGrandchild = await _categoryRepository.GetAsync(grandchild.Id, CancellationToken.None);
+        Assert.Equal("Electronics", loadedGrandchild?.ParentCategory?.ParentCategory?.Name);
     }
 
     [Fact]

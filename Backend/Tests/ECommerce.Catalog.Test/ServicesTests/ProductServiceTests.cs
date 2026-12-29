@@ -356,4 +356,83 @@ public class ProductServiceTests
         Assert.Equal(ErrorCodes.Generic, response.Code);
         Assert.Contains("unexpected error occurred", response.Error, StringComparison.Ordinal);
     }
+
+    // Every ID in an update must belong to the product. Ignoring one would drop data while reporting success
+    [Theory]
+    [InlineData("unknown variant")]
+    [InlineData("unknown product photo")]
+    [InlineData("unknown variant photo")]
+    [InlineData("variant photo sent as product photo")]
+    [InlineData("photo with an ID in a new variant")]
+    [InlineData("same variant twice")]
+    [InlineData("same product photo twice")]
+    public async Task UpdateAsyncReturnsBadRequestForInvalidIds(string scenario)
+    {
+        // Arrange
+        (Product product, UpdateProductMediaDto photo, UpdateProductVariantDto variant) = CreateProductWithVariant();
+        UpdateProductMediaDto variantPhoto = variant.Media.Single();
+
+        (List<UpdateProductMediaDto> photos, List<UpdateProductVariantDto> variants) = scenario switch
+        {
+            "unknown variant" => ([photo], [variant, variant with { Id = Guid.NewGuid(), Media = [] }]),
+            "unknown product photo" => ([photo, photo with { Id = Guid.NewGuid() }], [variant]),
+            "unknown variant photo" => ([photo], [variant with { Media = [variantPhoto with { Id = Guid.NewGuid() }] }]),
+            "variant photo sent as product photo" => ([photo, variantPhoto], [variant with { Media = [] }]),
+            "photo with an ID in a new variant" => ([photo], [variant with { Media = [] }, variant with { Id = Guid.Empty }]),
+            "same variant twice" => ([photo], [variant, variant with { Media = [] }]),
+            "same product photo twice" => ((List<UpdateProductMediaDto>)[photo, photo], (List<UpdateProductVariantDto>)[variant]),
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+        };
+
+        // Act
+        ApiResponse<ProductDto> response = await UpdateAsync(product, photos, variants);
+
+        // Assert
+        Assert.Equal(ErrorCodes.BadRequest, response.Code);
+        Assert.Equal("Old title", product.Title);
+        _repositoryMock.Verify(x => x.UpdateAsync(It.IsAny<Product>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAsyncAcceptsKnownIdsAndNewItems()
+    {
+        // Arrange
+        (Product product, UpdateProductMediaDto photo, UpdateProductVariantDto variant) = CreateProductWithVariant();
+        UpdateProductMediaDto newPhoto = photo with { Id = Guid.Empty };
+        UpdateProductVariantDto newVariant = variant with { Id = Guid.Empty, Media = [newPhoto, newPhoto] };
+
+        // Act
+        ApiResponse<ProductDto> response = await UpdateAsync(product, [photo, newPhoto, newPhoto], [variant, newVariant, newVariant]);
+
+        // Assert
+        Assert.Equal(ErrorCodes.None, response.Code);
+        Assert.Equal(3, response.Data?.Media.Count);
+        Assert.Equal(3, response.Data?.Variants.Count);
+    }
+
+    private Task<ApiResponse<ProductDto>> UpdateAsync(
+        Product product, List<UpdateProductMediaDto> photos, List<UpdateProductVariantDto> variants)
+    {
+        _repositoryMock.Setup(x => x.GetAsync(product.Id, It.IsAny<CancellationToken>())).ReturnsAsync(product);
+        _repositoryMock.Setup(x => x.UpdateAsync(product, It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(product);
+
+        UpdateProductDto dto = new("New title", "new-slug", null, null, true, Guid.NewGuid(), photos, variants);
+
+        return _service.UpdateAsync("testuser", product.Id, product.Version, dto, CancellationToken.None);
+    }
+
+    private static (Product Product, UpdateProductMediaDto Photo, UpdateProductVariantDto Variant) CreateProductWithVariant()
+    {
+        ProductVariant variant = new() { Sku = "SKU-1", BasePrice = 10m };
+        ProductMedia photo = new() { Url = "product.png" };
+        ProductMedia variantPhoto = new() { Url = "variant.png", ProductVariantId = variant.Id };
+        variant.Media = [variantPhoto];
+
+        // EF also puts the photos of variants in the media of the product
+        Product product = new() { Title = "Old title", Slug = "old-slug", Media = [photo, variantPhoto], Variants = [variant] };
+
+        return (product, ToUpdate(photo), new UpdateProductVariantDto(variant.Id, "SKU-1", 10m, null, [ToUpdate(variantPhoto)], []));
+    }
+
+    private static UpdateProductMediaDto ToUpdate(ProductMedia media) => new(media.Id, media.Url, null, MediaType.Image, 0, false);
 }

@@ -22,6 +22,28 @@ public static class ProductExtensions
             product.LinkVariantMedia();
         }
 
+        // IDs that are sent twice, or that don't belong to this product or to the variant they are sent with
+        public List<Guid> GetInvalidIds(UpdateProductDto updateProductDto)
+        {
+            List<Guid> invalidIds =
+            [
+                .. FindInvalidIds(
+                    updateProductDto.ProductVariants.Select(x => x.Id),
+                    product.Variants.Select(x => x.Id)),
+                .. FindInvalidIds(
+                    updateProductDto.ProductMedia.Select(x => x.Id),
+                    product.Media.Where(x => x.ProductVariantId is null).Select(x => x.Id))
+            ];
+
+            foreach (UpdateProductVariantDto variantDto in updateProductDto.ProductVariants)
+            {
+                ProductVariant? variant = product.Variants.FirstOrDefault(x => x.Id == variantDto.Id);
+                invalidIds.AddRange(FindInvalidIds(variantDto.Media.Select(x => x.Id), variant?.Media.Select(x => x.Id) ?? []));
+            }
+
+            return invalidIds;
+        }
+
         // EF only fills in ProductVariantId for media added through a variant, so set ProductId here
         public void LinkVariantMedia()
         {
@@ -101,6 +123,14 @@ public static class ProductExtensions
                 Id: product.Id
             );
         }
+    }
+
+    private static List<Guid> FindInvalidIds(IEnumerable<Guid> sentIds, IEnumerable<Guid> existingIds)
+    {
+        HashSet<Guid> unusedIds = [.. existingIds];
+
+        // An empty ID means a new item. Remove returns false for an ID that is unknown or already used
+        return [.. sentIds.Where(x => x != Guid.Empty && !unusedIds.Remove(x))];
     }
 
     private static BrandJsonLdDto? GetBrandSchema(Product product)

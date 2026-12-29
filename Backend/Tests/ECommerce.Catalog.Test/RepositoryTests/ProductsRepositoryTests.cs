@@ -291,6 +291,29 @@ public sealed class ProductsRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task MediaNeverMovesBetweenProductAndVariant()
+    {
+        // Arrange
+        Product tracked = await AddAndReloadProductWithMediaAsync();
+        AssertMedia(tracked, ["product-photo"], ["variant-photo"]);
+
+        ProductVariant variant = tracked.Variants.Single();
+        UpdateProductMediaDto variantPhoto = new(variant.Media.Single().Id, "variant-photo", null, MediaType.Image, 1, true);
+        UpdateProductDto dto = CreateUpdateDto(tracked, [new UpdateProductVariantDto(variant.Id, "sku-1", 10, null, [variantPhoto], [])]);
+
+        // Act & Assert: a new photo for the product
+        dto.ProductMedia.Add(new UpdateProductMediaDto(Guid.Empty, "new-product-photo", null, MediaType.Image, 2, false));
+        tracked = await UpdateAndReloadAsync(tracked, dto);
+        AssertMedia(tracked, ["new-product-photo", "product-photo"], ["variant-photo"]);
+
+        // Act & Assert: a new photo for the variant, while the product goes back to one photo
+        dto = CreateUpdateDto(tracked, [new UpdateProductVariantDto(variant.Id, "sku-1", 10, null,
+            [variantPhoto, new UpdateProductMediaDto(Guid.Empty, "new-variant-photo", null, MediaType.Image, 2, false)], [])]);
+        tracked = await UpdateAndReloadAsync(tracked, dto);
+        AssertMedia(tracked, ["product-photo"], ["new-variant-photo", "variant-photo"]);
+    }
+
+    [Fact]
     public async Task UpdateAsyncDeletesMediaRemovedFromVariant()
     {
         // Arrange
@@ -333,10 +356,27 @@ public sealed class ProductsRepositoryTests : IDisposable
         return (await _productsRepository.GetAsync(product.Id, CancellationToken.None))!;
     }
 
-    // Keeps the product's own photo
+    private async Task<Product> UpdateAndReloadAsync(Product product, UpdateProductDto dto)
+    {
+        product.Update(dto);
+        await _productsRepository.UpdateAsync(product, product.Version, CancellationToken.None);
+        _dbContext.ChangeTracker.Clear();
+
+        return (await _productsRepository.GetAsync(product.Id, CancellationToken.None))!;
+    }
+
+    private static void AssertMedia(Product product, string[] productPhotos, string[] variantPhotos)
+    {
+        ProductDto dto = product.ToDto();
+
+        Assert.Equal(productPhotos, dto.Media.Select(x => x.Url).Order());
+        Assert.Equal(variantPhotos, dto.Variants.Single().Media.Select(x => x.Url).Order());
+    }
+
+    // Keeps the product's first photo
     private static UpdateProductDto CreateUpdateDto(Product product, List<UpdateProductVariantDto> variants)
     {
-        ProductMedia photo = product.Media.Single(x => x.ProductVariantId is null);
+        ProductMedia photo = product.Media.Single(x => x.ProductVariantId is null && x.Url == "product-photo");
 
         return new UpdateProductDto("Title", "slug", null, null, true, product.CategoryId,
             [new UpdateProductMediaDto(photo.Id, photo.Url, null, MediaType.Image, 1, true)],

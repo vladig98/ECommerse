@@ -66,6 +66,20 @@ public sealed class MainDbContextTests : IDisposable
         Assert.Equal(configurations, builder.Applied.Select(t => t.Name).Order(StringComparer.Ordinal));
     }
 
+    // Fails when a model or configuration changed and nobody added a migration for it
+    [Fact]
+    public void TestEnsureNoMigrationIsMissing()
+    {
+        // The in-memory provider has no migrations. Comparing the models never connects to the database
+        DbContextOptions<MainDbContext> options = new DbContextOptionsBuilder<MainDbContext>()
+            .UseNpgsql("Host=unused")
+            .Options;
+
+        using MainDbContext context = new(options);
+
+        Assert.False(context.Database.HasPendingModelChanges(), "The model changed. Add a migration for it.");
+    }
+
     [Fact]
     public void TestEnsureAllEntitiesHaveExplicitTableNames()
     {

@@ -16,5 +16,6 @@ public sealed record class UpdateProductVariantDto
 
     List<UpdateProductMediaDto> Media,
 
+    [NoDuplicates]
     List<Guid> Attributes
 );

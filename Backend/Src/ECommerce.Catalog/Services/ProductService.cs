@@ -126,6 +126,13 @@ public class ProductService(
                 return ApiResponse<ProductDto>.NotFound("The requested product could not be found.");
             }
 
+            List<Guid> invalidIds = product.GetInvalidIds(dto);
+            if (invalidIds.Count > 0)
+            {
+                _logger.Warning("Update aborted: Product '{ProductId}' received unknown or repeated IDs {InvalidIds}. User: '{Username}'.", id, invalidIds, username);
+                return ApiResponse<ProductDto>.BadRequest($"These media or variant IDs do not belong here or are sent more than once: {string.Join(", ", invalidIds)}.");
+            }
+
             product.Update(dto);
             Product updatedProduct = await productRepository.UpdateAsync(product, version, token);
 

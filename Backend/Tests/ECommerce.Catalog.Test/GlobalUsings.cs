@@ -8,6 +8,7 @@ global using ECommerce.Catalog.Dtos.Categories;
 global using ECommerce.Catalog.Dtos.ProductMediaDtos;
 global using ECommerce.Catalog.Dtos.Products;
 global using ECommerce.Catalog.Dtos.ProductVariants;
+global using ECommerce.Catalog.Dtos.Schema;
 global using ECommerce.Catalog.Dtos.VariantAttributes;
 global using ECommerce.Catalog.Enums;
 global using ECommerce.Catalog.Events;

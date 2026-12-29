@@ -1,6 +1,6 @@
-﻿namespace ECommerce.Catalog.Test.DtoTests;
+﻿namespace ECommerce.Catalog.Test.ExtensionTests;
 
-public class ApiResponseTests
+public sealed class ApiResponseExtensionsTests
 {
     #region Factory Method Tests
 
@@ -50,6 +50,17 @@ public class ApiResponseTests
         // Assert
         Assert.Equal("Resource version conflict", response.Error);
         Assert.Equal(ErrorCodes.Conflict, response.Code);
+    }
+
+    [Fact]
+    public void BadRequestCreatesBadRequestErrorResponse()
+    {
+        // Act
+        ApiResponse<bool> response = ApiResponse<bool>.BadRequest("Invalid parent");
+
+        // Assert
+        Assert.Equal("Invalid parent", response.Error);
+        Assert.Equal(ErrorCodes.BadRequest, response.Code);
     }
 
     [Fact]
@@ -129,27 +140,6 @@ public class ApiResponseTests
         InternalServerError<string?> typedResult = Assert.IsType<InternalServerError<string?>>(result);
         Assert.Equal(StatusCodes.Status500InternalServerError, typedResult.StatusCode);
         Assert.Equal("Database timeout", typedResult.Value);
-    }
-
-    #endregion
-
-    #region Serialization Tests
-
-    [Fact]
-    public void ApiResponseSerializesAndDeserializesCorrectly()
-    {
-        // Arrange
-        ApiResponse<string> original = ApiResponse<string>.Success("Payload");
-
-        // Act
-        string json = JsonSerializer.Serialize(original);
-        ApiResponse<string>? deserialized = JsonSerializer.Deserialize<ApiResponse<string>>(json);
-
-        // Assert
-        Assert.NotNull(deserialized);
-        Assert.Equal(original.Data, deserialized.Data);
-        Assert.Equal(original.Code, deserialized.Code);
-        Assert.Null(deserialized.Error);
     }
 
     #endregion
