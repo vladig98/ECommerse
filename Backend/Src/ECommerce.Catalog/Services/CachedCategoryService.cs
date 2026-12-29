@@ -23,8 +23,11 @@ public class CachedCategoryService(
 
         try
         {
-            // Other cached categories can contain this one, so clear them all before caching the new value
-            await hybridCache.RemoveByTagAsync(CacheKeys.AllCategoriesKey, cancellationToken: token);
+            // Other cached categories and products can contain this one, so clear them all before caching the new value
+            await Task.WhenAll(
+                hybridCache.RemoveByTagAsync(CacheKeys.AllCategoriesKey, cancellationToken: token).AsTask(),
+                hybridCache.RemoveByTagAsync(CacheKeys.ProductContentsKey, cancellationToken: token).AsTask());
+
             await hybridCache.SetAsync(
                 string.Format(null, CategoryKeyFormat, categoryDto.Id),
                 categoryDto,
@@ -51,8 +54,11 @@ public class CachedCategoryService(
 
         try
         {
-            await hybridCache.RemoveAsync(string.Format(null, CategoryKeyFormat, categoryDto.Id), cancellationToken: token);
-            await hybridCache.RemoveByTagAsync(CacheKeys.AllCategoriesKey, cancellationToken: token);
+            // Together, so that a failure of one doesn't skip the other. Without Redis, both still clear the memory of the app
+            await Task.WhenAll(
+                hybridCache.RemoveAsync(string.Format(null, CategoryKeyFormat, categoryDto.Id), cancellationToken: token).AsTask(),
+                hybridCache.RemoveByTagAsync(CacheKeys.AllCategoriesKey, cancellationToken: token).AsTask(),
+                hybridCache.RemoveByTagAsync(CacheKeys.ProductContentsKey, cancellationToken: token).AsTask());
         }
         catch (Exception ex)
         {
@@ -130,8 +136,11 @@ public class CachedCategoryService(
 
         try
         {
-            // Other cached categories can contain this one, so clear them all before caching the new value
-            await hybridCache.RemoveByTagAsync(CacheKeys.AllCategoriesKey, cancellationToken: token);
+            // Other cached categories and products can contain this one, so clear them all before caching the new value
+            await Task.WhenAll(
+                hybridCache.RemoveByTagAsync(CacheKeys.AllCategoriesKey, cancellationToken: token).AsTask(),
+                hybridCache.RemoveByTagAsync(CacheKeys.ProductContentsKey, cancellationToken: token).AsTask());
+
             await hybridCache.SetAsync(
                 string.Format(null, CategoryKeyFormat, categoryDto.Id),
                 categoryDto,

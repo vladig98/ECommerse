@@ -48,6 +48,7 @@ global using OpenTelemetry.Resources;
 global using OpenTelemetry.Trace;
 global using Scalar.AspNetCore;
 global using Serilog;
+global using StackExchange.Redis;
 global using System;
 global using System.Collections.Generic;
 global using System.ComponentModel;

@@ -11,8 +11,7 @@ public static class CategoryApis
                 .WithTags("Categories")
                 .WithSummary("List categories")
                 .WithDescription(
-                    "Returns categories one page at a time, newest first. Each category includes its parent and its direct subcategories. " +
-                    "A page number below 1 returns the first page.")
+                    "Returns categories one page at a time, newest first. Each category includes its parent and its direct subcategories.")
                 .Returns<PagedResult<CategoryDto>>(StatusCodes.Status200OK, "The requested page of categories. The list is empty when the page is past the end.")
                 .Returns(StatusCodes.Status400BadRequest, "`pageNumber` or `pageSize` is less than 1 or is not a whole number.")
                 .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)

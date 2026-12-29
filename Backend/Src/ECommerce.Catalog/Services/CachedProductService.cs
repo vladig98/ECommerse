@@ -23,7 +23,11 @@ public class CachedProductService(
 
         try
         {
-            await hybridCache.SetAsync(string.Format(null, ProductKeyFormat, productDto.Id), productDto, cancellationToken: token);
+            await hybridCache.SetAsync(
+                string.Format(null, ProductKeyFormat, productDto.Id),
+                productDto,
+                tags: [CacheKeys.ProductContentsKey],
+                cancellationToken: token);
             await hybridCache.RemoveByTagAsync(CacheKeys.AllProductsKey, cancellationToken: token);
         }
         catch (Exception ex)
@@ -46,8 +50,10 @@ public class CachedProductService(
 
         try
         {
-            await hybridCache.RemoveAsync(string.Format(null, ProductKeyFormat, productDto.Id), cancellationToken: token);
-            await hybridCache.RemoveByTagAsync(CacheKeys.AllProductsKey, cancellationToken: token);
+            // Together, so that a failure of one doesn't skip the other. Without Redis, both still clear the memory of the app
+            await Task.WhenAll(
+                hybridCache.RemoveAsync(string.Format(null, ProductKeyFormat, productDto.Id), cancellationToken: token).AsTask(),
+                hybridCache.RemoveByTagAsync(CacheKeys.AllProductsKey, cancellationToken: token).AsTask());
         }
         catch (Exception ex)
         {
@@ -74,7 +80,7 @@ public class CachedProductService(
 
                    return dbProductResponse.Data;
                },
-               tags: [CacheKeys.AllProductsKey],
+               tags: [CacheKeys.AllProductsKey, CacheKeys.ProductContentsKey],
                cancellationToken: token);
 
             return ApiResponse<PagedResult<ProductDto>>.Success(response);
@@ -102,6 +108,7 @@ public class CachedProductService(
 
                    return dbProductResponse.Data;
                },
+               tags: [CacheKeys.ProductContentsKey],
                cancellationToken: token);
 
             return ApiResponse<ProductDto>.Success(response);
@@ -124,7 +131,11 @@ public class CachedProductService(
 
         try
         {
-            await hybridCache.SetAsync(string.Format(null, ProductKeyFormat, productDto.Id), productDto, cancellationToken: token);
+            await hybridCache.SetAsync(
+                string.Format(null, ProductKeyFormat, productDto.Id),
+                productDto,
+                tags: [CacheKeys.ProductContentsKey],
+                cancellationToken: token);
             await hybridCache.RemoveByTagAsync(CacheKeys.AllProductsKey, cancellationToken: token);
         }
         catch (Exception ex)

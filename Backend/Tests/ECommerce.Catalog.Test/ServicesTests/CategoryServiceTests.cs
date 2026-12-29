@@ -101,7 +101,7 @@ public sealed class CategoryServiceTests
         _repository.Setup(x => x.GetAllAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NpgsqlException("Secret connection details"));
 
-        AssertError(await _service.GetAllAsync(Username), ErrorCodes.Generic, "unexpected error occurred");
+        AssertError(await _service.GetAllAsync(Username, 1, 10, CancellationToken.None), ErrorCodes.Generic, "unexpected error occurred");
     }
 
     [Theory]

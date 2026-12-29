@@ -116,12 +116,24 @@ public static class WebBuilderExtensions
 
         public WebApplicationBuilder AddCache()
         {
-            builder.Services.AddStackExchangeRedisCache(options =>
-            {
-                options.Configuration = builder.Configuration.GetConnectionString("Redis");
-            });
+            string connectionString = builder.Configuration.GetConnectionString("Redis")
+                ?? throw new InvalidOperationException("Missing Redis connection string.");
 
             builder.Services.AddHybridCache();
+
+            // An empty value means no Redis, for example on a developer's machine. HybridCache then only uses the memory of the app
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                return builder;
+            }
+
+            // By default, every request waits 5 seconds or more for Redis when it is down, before it reads from the database
+            ConfigurationOptions redisOptions = ConfigurationOptions.Parse(connectionString);
+            redisOptions.AbortOnConnectFail = false; // Keep reconnecting in the background
+            redisOptions.BacklogPolicy = BacklogPolicy.FailFast;
+            redisOptions.ConnectTimeout = 500;
+
+            builder.Services.AddStackExchangeRedisCache(options => options.ConfigurationOptions = redisOptions);
 
             return builder;
         }

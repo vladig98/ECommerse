@@ -48,8 +48,10 @@ public class CachedVariantAttributeService(
         try
         {
             string cacheKey = string.Format(provider: null, CategoryAttributeFormat, attributeDto.Id);
-            await hybridCache.RemoveAsync(cacheKey, cancellationToken: token);
-            await hybridCache.RemoveByTagAsync(CacheKeys.AllAttributesKey, cancellationToken: token);
+            // Together, so that a failure of one doesn't skip the other. Without Redis, both still clear the memory of the app
+            await Task.WhenAll(
+                hybridCache.RemoveAsync(cacheKey, cancellationToken: token).AsTask(),
+                hybridCache.RemoveByTagAsync(CacheKeys.AllAttributesKey, cancellationToken: token).AsTask());
         }
         catch (Exception ex)
         {
@@ -128,7 +130,11 @@ public class CachedVariantAttributeService(
         {
             string cacheKey = string.Format(provider: null, CategoryAttributeFormat, attributeDto.Id);
             await hybridCache.SetAsync(cacheKey, attributeDto, cancellationToken: token);
-            await hybridCache.RemoveByTagAsync(CacheKeys.AllAttributesKey, cancellationToken: token);
+
+            // Products contain their attributes. Only an update matters to them, because an attribute that is in use can't be deleted
+            await Task.WhenAll(
+                hybridCache.RemoveByTagAsync(CacheKeys.AllAttributesKey, cancellationToken: token).AsTask(),
+                hybridCache.RemoveByTagAsync(CacheKeys.ProductContentsKey, cancellationToken: token).AsTask());
         }
         catch (Exception ex)
         {

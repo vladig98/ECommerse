@@ -67,6 +67,12 @@ public class ProductService(
 
     public async Task<ApiResponse<PagedResult<ProductDto>>> GetAllAsync(string username, int pageNumber = 1, int itemsPerPage = 100, CancellationToken token = default)
     {
+        if (pageNumber < 1 || itemsPerPage < 1)
+        {
+            _logger.Warning("Read aborted: Page {Page} with {ItemsPerPage} products per page is invalid. User: '{Username}'", pageNumber, itemsPerPage, username);
+            return ApiResponse<PagedResult<ProductDto>>.BadRequest("The page number and page size must be 1 or greater.");
+        }
+
         try
         {
             PagedResult<Product> pagedModels = await productRepository.GetAllAsync(pageNumber, itemsPerPage, token);

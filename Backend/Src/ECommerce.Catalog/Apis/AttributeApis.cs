@@ -12,7 +12,7 @@ public static class AttributeApis
                 .WithSummary("List attributes")
                 .WithDescription("Returns variant attributes, such as `Color: Red` or `Size: L`, one page at a time, newest first.")
                 .Returns<PagedResult<VariantAttributeDto>>(StatusCodes.Status200OK, "The requested page of attributes. The list is empty when the page is past the end.")
-                .Returns(StatusCodes.Status400BadRequest, "`pageNumber` is less than 1, or one of the parameters is not a whole number.")
+                .Returns(StatusCodes.Status400BadRequest, "`pageNumber` or `pageSize` is less than 1 or is not a whole number.")
                 .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)
                 .AllowAnonymous();
 

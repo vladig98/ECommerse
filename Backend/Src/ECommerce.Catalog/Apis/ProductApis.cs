@@ -11,10 +11,9 @@ public static class ProductApis
                 .WithTags("Products")
                 .WithSummary("List products")
                 .WithDescription(
-                    "Returns products one page at a time, newest first, with their category, media and variants. Inactive products are included. " +
-                    "A page number below 1 returns the first page.")
+                    "Returns products one page at a time, newest first, with their category, media and variants. Inactive products are included.")
                 .Returns<PagedResult<ProductDto>>(StatusCodes.Status200OK, "The requested page of products. The list is empty when the page is past the end.")
-                .Returns(StatusCodes.Status400BadRequest, "`pageNumber` or `pageSize` is not a whole number.")
+                .Returns(StatusCodes.Status400BadRequest, "`pageNumber` or `pageSize` is less than 1 or is not a whole number.")
                 .Returns<string>(StatusCodes.Status500InternalServerError, ApiDocs.ServerError)
                 .AllowAnonymous();
 

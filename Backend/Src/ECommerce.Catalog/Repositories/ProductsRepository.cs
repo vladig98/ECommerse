@@ -79,7 +79,8 @@ public class ProductsRepository(
 
         await dbContext.SaveChangesAsync(token);
 
-        // Pulls related entities
+        // Pulls related entities. Without the clear, EF would also link the previous category if it is still tracked
+        dbContext.ChangeTracker.Clear();
         Product? updatedProduct = await GetAsync(product.Id, token);
 
         return updatedProduct!;
