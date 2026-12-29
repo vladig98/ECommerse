@@ -1,6 +1,4 @@
-﻿using ECommerce.Catalog.Exceptions;
-
-namespace ECommerce.Catalog.Test.ExceptionTests;
+﻿namespace ECommerce.Catalog.Test.ExceptionTests;
 
 public sealed class CacheFactoryExceptionTests
 {

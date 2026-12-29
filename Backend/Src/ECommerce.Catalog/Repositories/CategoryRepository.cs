@@ -1,7 +1,7 @@
 ﻿namespace ECommerce.Catalog.Repositories;
 
 public class CategoryRepository(
-    MainDbContext dbContext, 
+    MainDbContext dbContext,
     ILogger logger) : ICategoryRepository
 {
     private readonly ILogger _logger = logger.ForContext<CategoryRepository>();

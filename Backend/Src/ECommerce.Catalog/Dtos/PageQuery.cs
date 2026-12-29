@@ -1,6 +1,4 @@
-﻿using System.Runtime.CompilerServices;
-
-namespace ECommerce.Catalog.Dtos;
+﻿namespace ECommerce.Catalog.Dtos;
 
 /// <summary>
 /// The page of <typeparamref name="T"/> that a request asks for.

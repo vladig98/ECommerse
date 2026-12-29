@@ -1,7 +1,7 @@
 ﻿namespace ECommerce.Catalog.Services;
 
 public class ProductService(
-    IProductsRepository productRepository, 
+    IProductsRepository productRepository,
     ILogger logger) : IProductService
 {
     private readonly ILogger _logger = logger.ForContext<ProductService>();

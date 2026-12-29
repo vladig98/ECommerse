@@ -1,8 +1,8 @@
 ﻿namespace ECommerce.Catalog.Services;
 
 public class CachedVariantAttributeService(
-    [FromKeyedServices(KeyedServices.AttributeService)] IVariantAttributeService variantService, 
-    HybridCache hybridCache, 
+    [FromKeyedServices(KeyedServices.AttributeService)] IVariantAttributeService variantService,
+    HybridCache hybridCache,
     ILogger logger) : IVariantAttributeService
 {
     private static readonly CompositeFormat CategoryAttributeFormat = CompositeFormat.Parse(CacheKeys.AttributeKey);
@@ -69,7 +69,8 @@ public class CachedVariantAttributeService(
         {
             PagedResult<VariantAttributeDto> response = await hybridCache.GetOrCreateAsync(
                key: cacheKey,
-               factory: async (ct) => {
+               factory: async (ct) =>
+               {
                    ApiResponse<PagedResult<VariantAttributeDto>> dbVariantResponse = await variantService.GetAllAsync(username, pageNumber, itemsPerPage, ct);
                    if (dbVariantResponse is not { Data: not null })
                    {
@@ -97,7 +98,8 @@ public class CachedVariantAttributeService(
         {
             VariantAttributeDto response = await hybridCache.GetOrCreateAsync(
                key: cacheKey,
-               factory: async (ct) => {
+               factory: async (ct) =>
+               {
                    ApiResponse<VariantAttributeDto> dbVariantResponse = await variantService.GetAsync(username, id, ct);
                    if (dbVariantResponse is not { Data: not null })
                    {

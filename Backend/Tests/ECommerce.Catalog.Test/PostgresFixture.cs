@@ -1,6 +1,4 @@
-﻿using Testcontainers.PostgreSql;
-
-namespace ECommerce.Catalog.Test;
+﻿namespace ECommerce.Catalog.Test;
 
 // Test classes in this collection share one container and run one after another
 [CollectionDefinition]

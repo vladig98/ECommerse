@@ -1,6 +1,4 @@
-﻿using System.Text.RegularExpressions;
-
-namespace ECommerce.Catalog.Attributes;
+﻿namespace ECommerce.Catalog.Attributes;
 
 // [Url] only checks how the text starts, so it accepts "https://" and "https://not a url"
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter)]

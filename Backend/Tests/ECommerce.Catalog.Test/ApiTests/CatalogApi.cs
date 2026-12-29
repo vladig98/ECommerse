@@ -1,9 +1,4 @@
-﻿using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.Hosting;
-using System.Net.Http;
-
-namespace ECommerce.Catalog.Test.ApiTests;
+﻿namespace ECommerce.Catalog.Test.ApiTests;
 
 // Runs the real endpoints, routing and validation on a local port. Only the cached services are mocked.
 // The mocks expect exactly the values below, so an endpoint that passes on anything else gets no answer

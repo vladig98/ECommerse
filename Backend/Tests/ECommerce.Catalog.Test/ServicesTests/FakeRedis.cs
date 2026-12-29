@@ -1,7 +1,4 @@
-﻿using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Options;
-
-namespace ECommerce.Catalog.Test.ServicesTests;
+﻿namespace ECommerce.Catalog.Test.ServicesTests;
 
 // Keeps values in memory, and can go down like the real Redis.
 // HybridCache ignores a plain MemoryDistributedCache, because it already has a memory cache of its own

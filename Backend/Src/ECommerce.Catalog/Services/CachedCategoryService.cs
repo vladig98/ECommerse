@@ -1,8 +1,8 @@
 ﻿namespace ECommerce.Catalog.Services;
 
 public class CachedCategoryService(
-    [FromKeyedServices(KeyedServices.CategoryService)] ICategoryService categoryService, 
-    HybridCache hybridCache, 
+    [FromKeyedServices(KeyedServices.CategoryService)] ICategoryService categoryService,
+    HybridCache hybridCache,
     ILogger logger) : ICategoryService
 {
     private static readonly CompositeFormat CategoryKeyFormat = CompositeFormat.Parse(CacheKeys.CategoryKey);
@@ -76,7 +76,8 @@ public class CachedCategoryService(
         {
             PagedResult<CategoryDto> response = await hybridCache.GetOrCreateAsync(
                key: cacheKey,
-               factory: async (ct) => {
+               factory: async (ct) =>
+               {
                    ApiResponse<PagedResult<CategoryDto>> dbCategoryResponse = await categoryService.GetAllAsync(username, pageNumber, itemsPerPage, ct);
                    if (dbCategoryResponse is not { Data: not null })
                    {
@@ -104,7 +105,8 @@ public class CachedCategoryService(
         {
             CategoryDto response = await hybridCache.GetOrCreateAsync(
                key: cacheKey,
-               factory: async (ct) => {
+               factory: async (ct) =>
+               {
                    ApiResponse<CategoryDto> dbCategoryResponse = await categoryService.GetAsync(username, id, ct);
                    if (dbCategoryResponse is not { Data: not null })
                    {

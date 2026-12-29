@@ -1,8 +1,4 @@
-﻿using System.Net;
-using System.Net.Http;
-using System.Text.Json.Nodes;
-
-namespace ECommerce.Catalog.Test.ApiTests;
+﻿namespace ECommerce.Catalog.Test.ApiTests;
 
 public sealed class CatalogApiTests : IClassFixture<CatalogApi>
 {

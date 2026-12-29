@@ -1,6 +1,4 @@
-﻿using System.Collections;
-
-namespace ECommerce.Catalog.Test.ExtensionTests;
+﻿namespace ECommerce.Catalog.Test.ExtensionTests;
 
 public sealed class CategoryExtensionsTests
 {

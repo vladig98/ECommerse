@@ -1,7 +1,4 @@
-﻿using ECommerce.Catalog.Attributes;
-using System.ComponentModel.DataAnnotations;
-
-namespace ECommerce.Catalog.Test.AttributeTests;
+﻿namespace ECommerce.Catalog.Test.AttributeTests;
 
 // Tests what the attributes accept. BusinessRulesTests checks that the DTOs use them
 public sealed class ValidationAttributeTests

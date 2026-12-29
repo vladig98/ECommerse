@@ -1,6 +1,4 @@
-﻿using System.Text.Json.Nodes;
-
-namespace ECommerce.Catalog.Test.ServicesTests;
+﻿namespace ECommerce.Catalog.Test.ServicesTests;
 
 // A cached product contains its category, photos, variants and attributes, and a cached category contains its relatives.
 // Each test caches everything, changes one entity, and then compares everything in the cache with the database

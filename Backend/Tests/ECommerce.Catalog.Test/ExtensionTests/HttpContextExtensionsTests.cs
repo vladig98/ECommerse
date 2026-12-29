@@ -1,6 +1,4 @@
-﻿using System.Security.Claims;
-
-namespace ECommerce.Catalog.Test.ExtensionTests;
+﻿namespace ECommerce.Catalog.Test.ExtensionTests;
 
 public sealed class HttpContextExtensionsTests
 {

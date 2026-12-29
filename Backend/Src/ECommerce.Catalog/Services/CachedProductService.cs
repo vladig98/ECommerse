@@ -1,8 +1,8 @@
 ﻿namespace ECommerce.Catalog.Services;
 
 public class CachedProductService(
-    [FromKeyedServices(KeyedServices.ProductService)] IProductService productService, 
-    HybridCache hybridCache, 
+    [FromKeyedServices(KeyedServices.ProductService)] IProductService productService,
+    HybridCache hybridCache,
     ILogger logger) : IProductService
 {
     private static readonly CompositeFormat ProductKeyFormat = CompositeFormat.Parse(CacheKeys.ProductKey);
@@ -71,7 +71,8 @@ public class CachedProductService(
         {
             PagedResult<ProductDto> response = await hybridCache.GetOrCreateAsync(
                key: cacheKey,
-               factory: async (ct) => {
+               factory: async (ct) =>
+               {
                    ApiResponse<PagedResult<ProductDto>> dbProductResponse = await productService.GetAllAsync(username, pageNumber, itemsPerPage, ct);
                    if (dbProductResponse is not { Data: not null })
                    {
@@ -99,7 +100,8 @@ public class CachedProductService(
         {
             ProductDto response = await hybridCache.GetOrCreateAsync(
                key: cacheKey,
-               factory: async (ct) => {
+               factory: async (ct) =>
+               {
                    ApiResponse<ProductDto> dbProductResponse = await productService.GetAsync(username, id, ct);
                    if (dbProductResponse is not { Data: not null })
                    {

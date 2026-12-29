@@ -1,7 +1,4 @@
-﻿using Microsoft.AspNetCore.Builder;
-using System.Diagnostics;
-
-namespace ECommerce.Catalog.Test.ExtensionTests;
+﻿namespace ECommerce.Catalog.Test.ExtensionTests;
 
 public sealed class RedisSetupTests
 {

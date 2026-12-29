@@ -1,8 +1,4 @@
-﻿using ECommerce.Catalog.Attributes;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using System.ComponentModel.DataAnnotations;
-
-namespace ECommerce.Catalog.Test;
+﻿namespace ECommerce.Catalog.Test;
 
 // The rules are written as plain values on purpose. If they came from Constants, changing a constant
 // by mistake would change the test along with it, and nothing would fail

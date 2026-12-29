@@ -1,6 +1,4 @@
-﻿using Npgsql;
-
-namespace ECommerce.Catalog.Test.ServicesTests;
+﻿namespace ECommerce.Catalog.Test.ServicesTests;
 
 public sealed class VariantAttributeServiceTests
 {
