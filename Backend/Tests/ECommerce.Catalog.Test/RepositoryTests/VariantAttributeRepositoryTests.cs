@@ -1,12 +1,10 @@
 ﻿namespace ECommerce.Catalog.Test.RepositoryTests;
 
-public class VariantAttributeRepositoryTests : IDisposable
+public sealed class VariantAttributeRepositoryTests : IDisposable
 {
     private readonly MainDbContext _dbContext;
     private readonly Mock<ILogger> _loggerMock;
     private readonly VariantAttributeRepository _repository;
-    private bool isDisposed;
-    private IntPtr nativeResource = Marshal.AllocHGlobal(100);
 
     public VariantAttributeRepositoryTests()
     {
@@ -20,32 +18,7 @@ public class VariantAttributeRepositoryTests : IDisposable
         _repository = new VariantAttributeRepository(_dbContext, _loggerMock.Object);
     }
 
-    public void Dispose()
-    {
-        Dispose(true);
-        GC.SuppressFinalize(this);
-    }
-
-    protected virtual void Dispose(bool disposing)
-    {
-        if (isDisposed)
-        {
-            return;
-        }
-
-        if (disposing)
-        {
-            _dbContext.Dispose();
-        }
-
-        if (nativeResource != IntPtr.Zero)
-        {
-            Marshal.FreeHGlobal(nativeResource);
-            nativeResource = IntPtr.Zero;
-        }
-
-        isDisposed = true;
-    }
+    public void Dispose() => _dbContext.Dispose();
 
     [Fact]
     public async Task TestAddAsyncSuccessfullyInsertsAttribute()

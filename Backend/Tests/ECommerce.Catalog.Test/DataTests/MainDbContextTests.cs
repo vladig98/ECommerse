@@ -1,10 +1,8 @@
 ﻿namespace ECommerce.Catalog.Test.DataTests;
 
-public class MainDbContextTests : IDisposable
+public sealed class MainDbContextTests : IDisposable
 {
     private readonly MainDbContext mainDbContext;
-    private bool isDisposed;
-    private IntPtr nativeResource = Marshal.AllocHGlobal(100);
 
     public MainDbContextTests()
     {
@@ -15,32 +13,7 @@ public class MainDbContextTests : IDisposable
         mainDbContext = new(options);
     }
 
-    public void Dispose()
-    {
-        Dispose(true);
-        GC.SuppressFinalize(this);
-    }
-
-    protected virtual void Dispose(bool disposing)
-    {
-        if (isDisposed)
-        {
-            return;
-        }
-
-        if (disposing)
-        {
-            mainDbContext.Dispose();
-        }
-
-        if (nativeResource != IntPtr.Zero)
-        {
-            Marshal.FreeHGlobal(nativeResource);
-            nativeResource = IntPtr.Zero;
-        }
-
-        isDisposed = true;
-    }
+    public void Dispose() => mainDbContext.Dispose();
 
     [Fact]
     public void TestEnsureDBHasCitextExtensionEnabled()

@@ -4,15 +4,30 @@ public class AuditInterceptor(
     TimeProvider timeProvider,
     IGuidGenerator guidGenerator) : SaveChangesInterceptor
 {
+    public override InterceptionResult<int> SavingChanges(
+        DbContextEventData eventData,
+        InterceptionResult<int> result)
+    {
+        SetAuditProperties(eventData.Context);
+
+        return base.SavingChanges(eventData, result);
+    }
+
     public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
         DbContextEventData eventData,
         InterceptionResult<int> result,
         CancellationToken cancellationToken = default)
     {
-        DbContext? context = eventData.Context;
+        SetAuditProperties(eventData.Context);
+
+        return base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+
+    private void SetAuditProperties(DbContext? context)
+    {
         if (context is null)
         {
-            return base.SavingChangesAsync(eventData, result, cancellationToken);
+            return;
         }
 
         foreach (EntityEntry<BaseModel> entry in context.ChangeTracker.Entries<BaseModel>())
@@ -32,7 +47,5 @@ public class AuditInterceptor(
                 entry.Entity.Version = version;
             }
         }
-
-        return base.SavingChangesAsync(eventData, result, cancellationToken);
     }
 }

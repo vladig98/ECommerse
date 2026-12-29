@@ -1,12 +1,10 @@
 ﻿namespace ECommerce.Catalog.Test.ServicesTests;
 
-public class KafkaMessageConsumerTests : IDisposable
+public sealed class KafkaMessageConsumerTests : IDisposable
 {
     private readonly Mock<IConsumer<Ignore, ISpecificRecord>> _kafkaConsumerMock;
     private readonly Mock<ILogger> _loggerMock;
     private readonly KafkaMessageConsumer _consumerService;
-    private bool isDisposed;
-    private IntPtr nativeResource = Marshal.AllocHGlobal(100);
 
     public KafkaMessageConsumerTests()
     {
@@ -175,21 +173,5 @@ public class KafkaMessageConsumerTests : IDisposable
         _kafkaConsumerMock.Verify(x => x.Dispose(), Times.Once);
     }
 
-    public void Dispose()
-    {
-        Dispose(true);
-        GC.SuppressFinalize(this);
-    }
-
-    protected virtual void Dispose(bool disposing)
-    {
-        if (isDisposed) return;
-        if (disposing) _consumerService.Dispose();
-        if (nativeResource != IntPtr.Zero)
-        {
-            Marshal.FreeHGlobal(nativeResource);
-            nativeResource = IntPtr.Zero;
-        }
-        isDisposed = true;
-    }
+    public void Dispose() => _consumerService.Dispose();
 }

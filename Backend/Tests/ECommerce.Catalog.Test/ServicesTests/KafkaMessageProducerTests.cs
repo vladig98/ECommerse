@@ -1,11 +1,9 @@
 ﻿namespace ECommerce.Catalog.Test.ServicesTests;
 
-public class KafkaMessageProducerTests : IDisposable
+public sealed class KafkaMessageProducerTests : IDisposable
 {
     private readonly Mock<IProducer<string, ISpecificRecord>> _producerMock;
     private readonly KafkaMessageProducer _producerService;
-    private bool isDisposed;
-    private IntPtr nativeResource = Marshal.AllocHGlobal(100);
 
     public KafkaMessageProducerTests()
     {
@@ -49,21 +47,5 @@ public class KafkaMessageProducerTests : IDisposable
         _producerMock.Verify(x => x.Dispose(), Times.Once);
     }
 
-    public void Dispose()
-    {
-        Dispose(true);
-        GC.SuppressFinalize(this);
-    }
-
-    protected virtual void Dispose(bool disposing)
-    {
-        if (isDisposed) return;
-        if (disposing) _producerService.Dispose();
-        if (nativeResource != IntPtr.Zero)
-        {
-            Marshal.FreeHGlobal(nativeResource);
-            nativeResource = IntPtr.Zero;
-        }
-        isDisposed = true;
-    }
+    public void Dispose() => _producerService.Dispose();
 }

@@ -1,14 +1,12 @@
 ﻿namespace ECommerce.Catalog.Test.BackgroundServices;
 
-public class InventoryConsumerServiceTests : IDisposable
+public sealed class InventoryConsumerServiceTests : IDisposable
 {
     private readonly MainDbContext _dbContext;
     private readonly Mock<IMessageConsumer> _consumerMock;
     private readonly Mock<ILogger> _loggerMock;
     private readonly Mock<IServiceProvider> _serviceProviderMock;
     private readonly InventoryConsumerService _service;
-    private bool isDisposed;
-    private IntPtr nativeResource = Marshal.AllocHGlobal(100);
 
     public InventoryConsumerServiceTests()
     {
@@ -41,30 +39,8 @@ public class InventoryConsumerServiceTests : IDisposable
 
     public void Dispose()
     {
-        Dispose(true);
-        GC.SuppressFinalize(this);
-    }
-
-    protected virtual void Dispose(bool disposing)
-    {
-        if (isDisposed)
-        {
-            return;
-        }
-
-        if (disposing)
-        {
-            _dbContext.Dispose();
-            _service.Dispose();
-        }
-
-        if (nativeResource != IntPtr.Zero)
-        {
-            Marshal.FreeHGlobal(nativeResource);
-            nativeResource = IntPtr.Zero;
-        }
-
-        isDisposed = true;
+        _dbContext.Dispose();
+        _service.Dispose();
     }
 
     [Fact]

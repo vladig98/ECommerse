@@ -1,10 +1,8 @@
 ﻿namespace ECommerce.Catalog.Test.DataTests;
 
-public class OutboxInterceptorTests : IDisposable
+public sealed class OutboxInterceptorTests : IDisposable
 {
     private readonly MainDbContext _dbContext;
-    private bool isDisposed;
-    private IntPtr nativeResource = Marshal.AllocHGlobal(100);
 
     private readonly Mock<IGuidGenerator> guidGeneratorMock = new();
     private readonly FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
@@ -23,32 +21,7 @@ public class OutboxInterceptorTests : IDisposable
         _dbContext = new MainDbContext(options);
     }
 
-    public void Dispose()
-    {
-        Dispose(true);
-        GC.SuppressFinalize(this);
-    }
-
-    protected virtual void Dispose(bool disposing)
-    {
-        if (isDisposed)
-        {
-            return;
-        }
-
-        if (disposing)
-        {
-            _dbContext.Dispose();
-        }
-
-        if (nativeResource != IntPtr.Zero)
-        {
-            Marshal.FreeHGlobal(nativeResource);
-            nativeResource = IntPtr.Zero;
-        }
-
-        isDisposed = true;
-    }
+    public void Dispose() => _dbContext.Dispose();
 
     [Fact]
     public async Task SavingChangesAsyncGeneratesProductCreatedEventWhenProductAdded()
