@@ -48,6 +48,25 @@ public sealed class MainDbContextTests : IDisposable
     }
 
     [Fact]
+    public void TestEnsureEveryConfigurationIsApplied()
+    {
+        IEnumerable<string> configurations = typeof(MainDbContext).Assembly.GetTypes()
+            .Where(t => t.IsClass && !t.IsAbstract && t.GetInterfaces()
+                .Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEntityTypeConfiguration<>)))
+            .Select(t => t.Name)
+            .Order(StringComparer.Ordinal);
+
+        // OnModelCreating is protected, so it can only be called with our own builder through reflection
+        RecordingModelBuilder builder = new();
+        typeof(MainDbContext)
+            .GetMethod("OnModelCreating", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(mainDbContext, [builder]);
+
+        Assert.NotEmpty(builder.Applied);
+        Assert.Equal(configurations, builder.Applied.Select(t => t.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void TestEnsureAllEntitiesHaveExplicitTableNames()
     {
         IEnumerable<IEntityType> entityTypes = mainDbContext.Model.GetEntityTypes();
@@ -84,6 +103,16 @@ public sealed class MainDbContextTests : IDisposable
     }
 
     [Fact]
+    public void TestEnsureDBSetsHaveNoSetters()
+    {
+        PropertyInfo[] dbSets = [.. typeof(MainDbContext).GetProperties()
+            .Where(x => x.PropertyType.IsGenericType && x.PropertyType.GetGenericTypeDefinition() == typeof(DbSet<>))];
+
+        Assert.NotEmpty(dbSets);
+        Assert.All(dbSets, x => Assert.False(x.CanWrite, $"'{x.Name}' should not have a setter."));
+    }
+
+    [Fact]
     public void TestEnsureAllBaseModelsAreInDBSets()
     {
         Type[] models = [.. typeof(BaseModel).Assembly.GetTypes()
@@ -94,6 +123,18 @@ public sealed class MainDbContextTests : IDisposable
         foreach (Type model in models)
         {
             Assert.Contains(model, types);
+        }
+    }
+
+    // EF doesn't remember which configurations it applied, so write them down as they come in
+    private sealed class RecordingModelBuilder : ModelBuilder
+    {
+        public List<Type> Applied { get; } = [];
+
+        public override ModelBuilder ApplyConfiguration<TEntity>(IEntityTypeConfiguration<TEntity> configuration)
+        {
+            Applied.Add(configuration.GetType());
+            return this;
         }
     }
 }

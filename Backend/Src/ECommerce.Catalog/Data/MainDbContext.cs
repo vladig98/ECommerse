@@ -24,14 +24,6 @@ public class MainDbContext(DbContextOptions<MainDbContext> options) : DbContext(
 
         modelBuilder.HasPostgresExtension("citext");
 
-        modelBuilder.ApplyConfiguration(new CategoryConfiguration());
-        modelBuilder.ApplyConfiguration(new ProductConfiguration());
-        modelBuilder.ApplyConfiguration(new ProductMediaConfiguration());
-        modelBuilder.ApplyConfiguration(new ProductVariantConfiguration());
-        modelBuilder.ApplyConfiguration(new ProductVariantAttributeConfiguration());
-        modelBuilder.ApplyConfiguration(new VariantAttributeConfiguration());
-        modelBuilder.ApplyConfiguration(new EventMessageConfiguration());
-        modelBuilder.ApplyConfiguration(new ProcessedEventConfiguration());
-        modelBuilder.ApplyConfiguration(new DeadLetterMessageConfiguration());
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(MainDbContext).Assembly);
     }
 }
