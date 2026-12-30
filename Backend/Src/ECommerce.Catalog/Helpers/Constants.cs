@@ -37,4 +37,6 @@ public static class Constants
     public const int DecimalScale = 2;
 
     public const int PageMaxSize = 1000;
+
+    public const string KafkaEventIdKey = "eventId";
 }

@@ -1,6 +1,6 @@
 ﻿namespace ECommerce.Catalog.Test.ServicesTests;
 
-public sealed class KafkaMessageProducerTests : IDisposable
+public sealed class KafkaMessageProducerTests
 {
     private readonly Mock<IProducer<string, ISpecificRecord>> _producerMock;
     private readonly KafkaMessageProducer _producerService;
@@ -8,7 +8,7 @@ public sealed class KafkaMessageProducerTests : IDisposable
     public KafkaMessageProducerTests()
     {
         _producerMock = new Mock<IProducer<string, ISpecificRecord>>();
-        _producerService = new KafkaMessageProducer(_producerMock.Object, TimeProvider.System);
+        _producerService = new KafkaMessageProducer(_producerMock.Object);
     }
 
     [Fact]
@@ -58,16 +58,4 @@ public sealed class KafkaMessageProducerTests : IDisposable
 
         Assert.Equal(eventId, consumer.Consume(CancellationToken.None)?.EventId);
     }
-
-    [Fact]
-    public void DisposeSuccessfullyDisposesInnerProducer()
-    {
-        // Act
-        _producerService.Dispose();
-
-        // Assert
-        _producerMock.Verify(x => x.Dispose(), Times.Once);
-    }
-
-    public void Dispose() => _producerService.Dispose();
 }
