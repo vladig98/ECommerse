@@ -1,64 +1,84 @@
 ﻿namespace ECommerce.Catalog.Services;
 
-public class KafkaMessageConsumer(IConsumer<Ignore, ISpecificRecord> consumer, ILogger<KafkaMessageConsumer> logger) : IMessageConsumer
+public class KafkaMessageConsumer(
+    IConsumer<string, ISpecificRecord> consumer,
+    IGuidGenerator guidGenerator,
+    ILogger<KafkaMessageConsumer> logger) : IMessageConsumer
 {
-    private readonly IConsumer<Ignore, ISpecificRecord> _consumer = consumer;
-    private ConsumeResult<Ignore, ISpecificRecord>? _lastResult;
-
     public void Subscribe(string topic)
     {
-        _consumer.Subscribe(topic);
+        consumer.Subscribe(topic);
     }
 
     public IntegrationEvent? Consume(CancellationToken token)
     {
         try
         {
-            _lastResult = _consumer.Consume(token);
-            if (_lastResult is not { Message.Value: not null })
+            ConsumeResult<string, ISpecificRecord> result = consumer.Consume(token);
+            if (result is not { Message.Value: not null })
             {
                 return null;
             }
 
-            ISpecificRecord avroMessage = _lastResult.Message.Value;
-            Guid eventId = Guid.NewGuid();
-
-            if (_lastResult.Message.Headers?.TryGetLastBytes("eventId", out byte[]? idBytes) == true)
-            {
-                if (!Guid.TryParse(Encoding.UTF8.GetString(idBytes), out Guid parsedId))
-                {
-                    logger.LogWarning("Message received with an invalid 'eventId' format.");
-                }
-                else
-                {
-                    eventId = parsedId;
-                }
-            }
+            ISpecificRecord avroMessage = result.Message.Value;
+            Guid eventId = GetEventId(result.Message.Headers);
 
             string eventType = avroMessage.Schema.Name;
+            string key = result.Message.Key ?? string.Empty;
 
-            return new IntegrationEvent(eventId, string.Empty, eventType, avroMessage);
+            TopicPartitionOffset position = new(result.TopicPartition, result.Offset + 1);
+            return new IntegrationEvent(eventId, key, eventType, avroMessage, position);
         }
-        catch (ConsumeException ex)
+        catch (ConsumeException cex)
         {
-            logger.LogError(ex, "Kafka consume error or Schema Registry deserialization failure.");
+            logger.LogError(cex, "Kafka consume error or Schema Registry deserialization failure.");
             return null;
         }
     }
 
-    public void Commit()
+    public void Commit(TopicPartitionOffset position)
     {
-        if (_lastResult is not null)
-        {
-            _consumer.Commit(_lastResult);
-            _lastResult = null;
-        }
+        consumer.Commit([position]);
     }
 
     public void Dispose()
     {
-        _consumer.Close();
-        _consumer.Dispose();
+        consumer.Close();
         GC.SuppressFinalize(this);
+    }
+
+    private Guid GetEventId(Headers? headers)
+    {
+        // V4 instead of V7 to know for sure that it's not a real event Id
+        Guid fallbackEventId = guidGenerator.NewV4();
+
+        if (headers is null)
+        {
+            LogInvalidEventId();
+            return fallbackEventId;
+        }
+
+        bool eventIdExists = headers.TryGetLastBytes(Constants.KafkaEventIdKey, out byte[]? idBytes);
+        if (!eventIdExists)
+        {
+            LogInvalidEventId();
+            return fallbackEventId;
+        }
+
+        string eventIdAsString = Encoding.UTF8.GetString(idBytes);
+        bool isIdValid = Guid.TryParse(eventIdAsString, out Guid eventId);
+
+        if (!isIdValid)
+        {
+            LogInvalidEventId();
+            return fallbackEventId;
+        }
+
+        return eventId;
+    }
+
+    private void LogInvalidEventId()
+    {
+        logger.LogWarning("Message received with a missing or invalid 'eventId'.");
     }
 }

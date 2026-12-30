@@ -6,5 +6,5 @@ public interface IMessageConsumer : IDisposable
 
     IntegrationEvent? Consume(CancellationToken token);
 
-    void Commit();
+    void Commit(TopicPartitionOffset position);
 }

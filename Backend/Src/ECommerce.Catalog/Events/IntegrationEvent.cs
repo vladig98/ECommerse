@@ -1,9 +1,10 @@
 ﻿namespace ECommerce.Catalog.Events;
 
-public record class IntegrationEvent
+public sealed record class IntegrationEvent
 (
     Guid EventId,
     string Key,
     string EventType,
-    ISpecificRecord Payload
+    ISpecificRecord Payload,
+    TopicPartitionOffset Position
 );

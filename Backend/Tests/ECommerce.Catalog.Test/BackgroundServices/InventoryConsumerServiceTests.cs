@@ -7,6 +7,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
     private readonly TestLogger<InventoryConsumerService> _logger = new();
     private readonly Mock<IServiceProvider> _serviceProviderMock;
     private readonly InventoryConsumerService _service;
+    private readonly TopicPartitionOffset _position = new("inventory", new Partition(0), new Offset(42));
 
     public InventoryConsumerServiceTests()
     {
@@ -60,7 +61,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
             Status = (int)StockStatus.OutOfStock
         };
 
-        IntegrationEvent incomingEvent = new(eventId, "key", nameof(InventoryLevelChangedAvro), payload);
+        IntegrationEvent incomingEvent = new(eventId, "key", nameof(InventoryLevelChangedAvro), payload, _position);
 
         _consumerMock.SetupSequence(x => x.Consume(It.IsAny<CancellationToken>()))
             .Returns(incomingEvent)
@@ -82,7 +83,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
         bool isProcessed = await _dbContext.ProcessedEvents.AnyAsync(x => x.Id == eventId, CancellationToken.None);
         Assert.True(isProcessed);
 
-        _consumerMock.Verify(x => x.Commit(), Times.Once);
+        _consumerMock.Verify(x => x.Commit(_position), Times.Once);
     }
 
     [Fact]
@@ -95,7 +96,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
         await _dbContext.SaveChangesAsync(CancellationToken.None);
 
         InventoryLevelChangedAvro payload = new() { VariantId = Guid.NewGuid(), Sku = "SKU-1", Status = 1 };
-        IntegrationEvent incomingEvent = new(eventId, "key", nameof(InventoryLevelChangedAvro), payload);
+        IntegrationEvent incomingEvent = new(eventId, "key", nameof(InventoryLevelChangedAvro), payload, _position);
 
         _consumerMock.SetupSequence(x => x.Consume(It.IsAny<CancellationToken>()))
             .Returns(incomingEvent)
@@ -110,7 +111,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
         await _service.StopAsync(CancellationToken.None);
 
         // Assert
-        _consumerMock.Verify(x => x.Commit(), Times.Once);
+        _consumerMock.Verify(x => x.Commit(_position), Times.Once);
         Assert.Single(_logger.Entries, x => x.Level == LogLevel.Debug && x.Message == $"Skipping duplicate event {eventId}");
     }
 
@@ -119,7 +120,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
     {
         // Arrange
         Mock<ISpecificRecord> dummyPayload = new();
-        IntegrationEvent incomingEvent = new(Guid.NewGuid(), "key", "SomeOtherEventAvro", dummyPayload.Object);
+        IntegrationEvent incomingEvent = new(Guid.NewGuid(), "key", "SomeOtherEventAvro", dummyPayload.Object, _position);
 
         _consumerMock.SetupSequence(x => x.Consume(It.IsAny<CancellationToken>()))
             .Returns(incomingEvent)
@@ -134,7 +135,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
         await _service.StopAsync(CancellationToken.None);
 
         // Assert
-        _consumerMock.Verify(x => x.Commit(), Times.Once);
+        _consumerMock.Verify(x => x.Commit(_position), Times.Once);
         Assert.DoesNotContain(_logger.Entries, x => x.Message.Contains("Successfully processed", StringComparison.Ordinal));
     }
 
@@ -143,7 +144,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
     {
         // Arrange
         Mock<ISpecificRecord> wrongPayloadType = new(); // Not InventoryLevelChangedAvro
-        IntegrationEvent incomingEvent = new(Guid.NewGuid(), "key", nameof(InventoryLevelChangedAvro), wrongPayloadType.Object);
+        IntegrationEvent incomingEvent = new(Guid.NewGuid(), "key", nameof(InventoryLevelChangedAvro), wrongPayloadType.Object, _position);
 
         _consumerMock.SetupSequence(x => x.Consume(It.IsAny<CancellationToken>()))
             .Returns(incomingEvent)
@@ -159,7 +160,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
 
         // Assert: Casting failure should be caught by the general exception handler and trigger exponential backoff
         Assert.Contains(_logger.Entries, x => x.Level == LogLevel.Warning && x.Exception is not null && x.Message.StartsWith("Error processing inventory message", StringComparison.Ordinal));
-        _consumerMock.Verify(x => x.Commit(), Times.Never);
+        _consumerMock.Verify(x => x.Commit(It.IsAny<TopicPartitionOffset>()), Times.Never);
     }
 
     [Fact]
@@ -167,7 +168,7 @@ public sealed class InventoryConsumerServiceTests : IDisposable
     {
         // Arrange
         InventoryLevelChangedAvro payload = new() { VariantId = Guid.NewGuid(), Sku = "SKU-1", Status = 1 };
-        IntegrationEvent incomingEvent = new(Guid.NewGuid(), "key", nameof(InventoryLevelChangedAvro), payload);
+        IntegrationEvent incomingEvent = new(Guid.NewGuid(), "key", nameof(InventoryLevelChangedAvro), payload, _position);
 
         // Simulate database outage
         _serviceProviderMock.Setup(x => x.GetService(typeof(MainDbContext))).Throws(new TimeoutException("Database down"));
@@ -186,6 +187,6 @@ public sealed class InventoryConsumerServiceTests : IDisposable
 
         // Assert: The failure is logged as a warning, because the message is retried
         Assert.Contains(_logger.Entries, x => x.Level == LogLevel.Warning && x.Exception is not null && x.Message.StartsWith("Error processing inventory message", StringComparison.Ordinal));
-        _consumerMock.Verify(x => x.Commit(), Times.Never);
+        _consumerMock.Verify(x => x.Commit(It.IsAny<TopicPartitionOffset>()), Times.Never);
     }
 }

@@ -49,12 +49,12 @@ public sealed class KafkaMessageProducerTests
 
         await _producerService.PublishAsync("products", "key", new ProductDeletedAvro(), eventId, CancellationToken.None);
 
-        Mock<IConsumer<Ignore, ISpecificRecord>> kafkaConsumer = new();
-        kafkaConsumer.Setup(x => x.Consume(It.IsAny<CancellationToken>())).Returns(new ConsumeResult<Ignore, ISpecificRecord>
+        Mock<IConsumer<string, ISpecificRecord>> kafkaConsumer = new();
+        kafkaConsumer.Setup(x => x.Consume(It.IsAny<CancellationToken>())).Returns(new ConsumeResult<string, ISpecificRecord>
         {
-            Message = new Message<Ignore, ISpecificRecord> { Value = sent.Value, Headers = sent.Headers }
+            Message = new Message<string, ISpecificRecord> { Key = sent.Key, Value = sent.Value, Headers = sent.Headers }
         });
-        using KafkaMessageConsumer consumer = new(kafkaConsumer.Object, NullLogger<KafkaMessageConsumer>.Instance);
+        using KafkaMessageConsumer consumer = new(kafkaConsumer.Object, new GuidGenerator(), NullLogger<KafkaMessageConsumer>.Instance);
 
         Assert.Equal(eventId, consumer.Consume(CancellationToken.None)?.EventId);
     }

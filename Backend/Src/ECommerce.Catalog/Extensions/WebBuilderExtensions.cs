@@ -54,6 +54,7 @@ public static class WebBuilderExtensions
             string bootstrapServers = string.IsNullOrWhiteSpace(kafkaSettings.Server) ? "localhost:9092" : kafkaSettings.Server;
             string schemaRegistryUrl = string.IsNullOrWhiteSpace(kafkaSettings.SchemaRegistryUrl) ? "http://localhost:8081" : kafkaSettings.SchemaRegistryUrl;
 
+            // One producer is shared by the whole app, because it's thread-safe and each one opens its own connections
             builder.Services.AddSingleton(sp =>
             {
                 ISchemaRegistryClient schemaRegistry = sp.GetRequiredService<ISchemaRegistryClient>();
@@ -77,7 +78,8 @@ public static class WebBuilderExtensions
                     .Build();
             });
 
-            builder.Services.AddSingleton(sp =>
+            // Each background service needs its own consumer, because a consumer has one subscription and one reader
+            builder.Services.AddTransient(sp =>
             {
                 ISchemaRegistryClient schemaRegistry = sp.GetRequiredService<ISchemaRegistryClient>();
                 ConsumerConfig config = new()
@@ -96,7 +98,7 @@ public static class WebBuilderExtensions
                     config.SaslPassword = kafkaSettings.Password;
                 }
 
-                return new ConsumerBuilder<Ignore, ISpecificRecord>(config)
+                return new ConsumerBuilder<string, ISpecificRecord>(config)
                     .SetValueDeserializer(new AvroDeserializer<ISpecificRecord>(schemaRegistry).AsSyncOverAsync())
                     .Build();
             });
@@ -178,7 +180,7 @@ public static class WebBuilderExtensions
         {
             // Messaging Abstractions
             builder.Services.AddSingleton<IMessageProducer, KafkaMessageProducer>();
-            builder.Services.AddSingleton<IMessageConsumer, KafkaMessageConsumer>();
+            builder.Services.AddTransient<IMessageConsumer, KafkaMessageConsumer>();
 
             // Repositories
             builder.Services.AddScoped<IProductsRepository, ProductsRepository>();

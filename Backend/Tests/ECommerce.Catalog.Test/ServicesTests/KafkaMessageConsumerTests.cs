@@ -2,14 +2,14 @@
 
 public sealed class KafkaMessageConsumerTests : IDisposable
 {
-    private readonly Mock<IConsumer<Ignore, ISpecificRecord>> _kafkaConsumerMock;
+    private readonly Mock<IConsumer<string, ISpecificRecord>> _kafkaConsumerMock;
     private readonly TestLogger<KafkaMessageConsumer> _logger = new();
     private readonly KafkaMessageConsumer _consumerService;
 
     public KafkaMessageConsumerTests()
     {
-        _kafkaConsumerMock = new Mock<IConsumer<Ignore, ISpecificRecord>>();
-        _consumerService = new KafkaMessageConsumer(_kafkaConsumerMock.Object, _logger);
+        _kafkaConsumerMock = new Mock<IConsumer<string, ISpecificRecord>>();
+        _consumerService = new KafkaMessageConsumer(_kafkaConsumerMock.Object, new GuidGenerator(), _logger);
     }
 
     [Fact]
@@ -26,7 +26,7 @@ public sealed class KafkaMessageConsumerTests : IDisposable
     public void ConsumeReturnsNullWhenMessageIsNull()
     {
         // Arrange
-        ConsumeResult<Ignore, ISpecificRecord> emptyResult = new();
+        ConsumeResult<string, ISpecificRecord> emptyResult = new();
 
         _kafkaConsumerMock.Setup(x => x.Consume(It.IsAny<CancellationToken>()))
             .Returns(emptyResult);
@@ -49,12 +49,11 @@ public sealed class KafkaMessageConsumerTests : IDisposable
         };
 
         Mock<ISpecificRecord> mockAvro = new();
-        // FIX: Added ,"fields":[] to the JSON string
         mockAvro.Setup(x => x.Schema)
             .Returns(Avro.Schema.Parse("{\"type\":\"record\",\"name\":\"InventoryLevelChangedAvro\",\"namespace\":\"test\",\"fields\":[]}"));
 
-        Message<Ignore, ISpecificRecord> message = new() { Value = mockAvro.Object, Headers = headers };
-        ConsumeResult<Ignore, ISpecificRecord> consumeResult = new() { Message = message };
+        Message<string, ISpecificRecord> message = new() { Value = mockAvro.Object, Headers = headers };
+        ConsumeResult<string, ISpecificRecord> consumeResult = new() { Message = message };
 
         _kafkaConsumerMock.Setup(x => x.Consume(It.IsAny<CancellationToken>()))
             .Returns(consumeResult);
@@ -74,12 +73,11 @@ public sealed class KafkaMessageConsumerTests : IDisposable
     {
         // Arrange
         Mock<ISpecificRecord> mockAvro = new();
-        // FIX: Added ,"fields":[] to the JSON string
         mockAvro.Setup(x => x.Schema)
             .Returns(Avro.Schema.Parse("{\"type\":\"record\",\"name\":\"InventoryLevelChangedAvro\",\"namespace\":\"test\",\"fields\":[]}"));
 
-        Message<Ignore, ISpecificRecord> message = new() { Value = mockAvro.Object, Headers = [] };
-        ConsumeResult<Ignore, ISpecificRecord> consumeResult = new() { Message = message };
+        Message<string, ISpecificRecord> message = new() { Value = mockAvro.Object, Headers = [] };
+        ConsumeResult<string, ISpecificRecord> consumeResult = new() { Message = message };
 
         _kafkaConsumerMock.Setup(x => x.Consume(It.IsAny<CancellationToken>()))
             .Returns(consumeResult);
@@ -90,6 +88,7 @@ public sealed class KafkaMessageConsumerTests : IDisposable
         // Assert
         Assert.NotNull(result);
         Assert.NotEqual(Guid.Empty, result.EventId);
+        Assert.Single(_logger.Entries, x => x.Level == LogLevel.Warning);
     }
 
     [Fact]
@@ -102,11 +101,10 @@ public sealed class KafkaMessageConsumerTests : IDisposable
         };
 
         Mock<ISpecificRecord> mockAvro = new();
-        // FIX: Added ,"fields":[] to the JSON string
         mockAvro.Setup(x => x.Schema).Returns(Avro.Schema.Parse("{\"type\":\"record\",\"name\":\"InventoryLevelChangedAvro\",\"namespace\":\"test\",\"fields\":[]}"));
 
-        Message<Ignore, ISpecificRecord> message = new() { Value = mockAvro.Object, Headers = headers };
-        ConsumeResult<Ignore, ISpecificRecord> consumeResult = new() { Message = message };
+        Message<string, ISpecificRecord> message = new() { Value = mockAvro.Object, Headers = headers };
+        ConsumeResult<string, ISpecificRecord> consumeResult = new() { Message = message };
 
         _kafkaConsumerMock.Setup(x => x.Consume(It.IsAny<CancellationToken>()))
             .Returns(consumeResult);
@@ -117,7 +115,7 @@ public sealed class KafkaMessageConsumerTests : IDisposable
         // Assert
         Assert.NotNull(result);
         Assert.NotEqual(Guid.Empty, result.EventId);
-        Assert.Single(_logger.Entries, x => x.Level == LogLevel.Warning && x.Message.Contains("invalid 'eventId' format", StringComparison.Ordinal));
+        Assert.Single(_logger.Entries, x => x.Level == LogLevel.Warning && x.Message.Contains("missing or invalid 'eventId'", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -135,41 +133,41 @@ public sealed class KafkaMessageConsumerTests : IDisposable
         Assert.Single(_logger.Entries, x => x is { Level: LogLevel.Error, Exception: ConsumeException });
     }
 
+    // Kafka continues at the committed position, so it must be the one after the message
     [Fact]
-    public void CommitSuccessfullyCommitsLastResultAndClearsStateNullHeaders()
+    public void ConsumedEventHasKeyAndPositionOfNextMessage()
     {
-        // Arrange
-        Mock<ISpecificRecord> mockAvro = new();
-        mockAvro.Setup(x => x.Schema).Returns(Avro.Schema.Parse("{\"type\":\"record\",\"name\":\"Test\",\"namespace\":\"test\",\"fields\":[]}"));
+        TopicPartition partition = new("inventory", new Partition(2));
+        _kafkaConsumerMock.Setup(x => x.Consume(It.IsAny<CancellationToken>())).Returns(new ConsumeResult<string, ISpecificRecord>
+        {
+            TopicPartitionOffset = new TopicPartitionOffset(partition, new Offset(41)),
+            Message = new Message<string, ISpecificRecord> { Key = "variant-1", Value = new InventoryLevelChangedAvro() }
+        });
 
-        Message<Ignore, ISpecificRecord> message = new() { Value = mockAvro.Object };
-        ConsumeResult<Ignore, ISpecificRecord> consumeResult = new() { Message = message };
+        IntegrationEvent? result = _consumerService.Consume(CancellationToken.None);
 
-        _kafkaConsumerMock.Setup(x => x.Consume(It.IsAny<CancellationToken>())).Returns(consumeResult);
-        _consumerService.Consume(CancellationToken.None);
-
-        // Act
-        _consumerService.Commit();
-
-        // Assert
-        _kafkaConsumerMock.Verify(x => x.Commit(consumeResult), Times.Once);
-
-        // Act again
-        _consumerService.Commit();
-
-        // Assert
-        _kafkaConsumerMock.Verify(x => x.Commit(It.IsAny<ConsumeResult<Ignore, ISpecificRecord>>()), Times.Once);
+        Assert.NotNull(result);
+        Assert.Equal("variant-1", result.Key);
+        Assert.Equal(new TopicPartitionOffset(partition, new Offset(42)), result.Position);
     }
 
     [Fact]
-    public void DisposeClosesAndDisposesInnerConsumer()
+    public void CommitSendsExactlyTheGivenPosition()
     {
-        // Act
+        TopicPartitionOffset position = new("inventory", new Partition(2), new Offset(42));
+
+        _consumerService.Commit(position);
+
+        _kafkaConsumerMock.Verify(x => x.Commit(It.Is<IEnumerable<TopicPartitionOffset>>(p => p.Single() == position)), Times.Once);
+    }
+
+    // Close leaves the consumer group. The container disposes the inner consumer, because it created it
+    [Fact]
+    public void DisposeLeavesTheConsumerGroup()
+    {
         _consumerService.Dispose();
 
-        // Assert
         _kafkaConsumerMock.Verify(x => x.Close(), Times.Once);
-        _kafkaConsumerMock.Verify(x => x.Dispose(), Times.Once);
     }
 
     public void Dispose() => _consumerService.Dispose();

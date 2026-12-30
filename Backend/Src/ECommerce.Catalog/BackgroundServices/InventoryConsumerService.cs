@@ -125,7 +125,12 @@ public class InventoryConsumerService(
 
     private void CommitAndReset(ref IntegrationEvent? pendingEvent, ref int retryCount)
     {
-        messageConsumer.Commit();
+        // It's null when reading the message itself failed
+        if (pendingEvent is not null)
+        {
+            messageConsumer.Commit(pendingEvent.Position);
+        }
+
         pendingEvent = null;
         retryCount = 0;
     }
