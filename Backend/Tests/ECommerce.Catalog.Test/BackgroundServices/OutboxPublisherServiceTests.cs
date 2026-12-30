@@ -1,42 +1,25 @@
 ﻿namespace ECommerce.Catalog.Test.BackgroundServices;
 
-public sealed class OutboxPublisherServiceTests : IDisposable
+// The publisher uses a PostgreSQL lock, which the in-memory database doesn't have
+[Collection<PostgresCollection>]
+public sealed class OutboxPublisherServiceTests(PostgresFixture postgres) : IAsyncLifetime
 {
-    private readonly MainDbContext _dbContext;
-    private readonly Mock<IMessageProducer> _producerMock;
+    private readonly Mock<IMessageProducer> _producerMock = new();
     private readonly TestLogger<OutboxPublisherService> _logger = new();
-    private readonly Mock<IServiceProvider> _serviceProviderMock;
-    private readonly OutboxPublisherService _service;
+    private readonly List<IDisposable> _disposables = [];
+    private MainDbContext _dbContext = null!;
+    private OutboxPublisherService _service = null!;
 
-    public OutboxPublisherServiceTests()
+    public async ValueTask InitializeAsync()
     {
-        DbContextOptions<MainDbContext> options = new DbContextOptionsBuilder<MainDbContext>()
-            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
-            .Options;
-
-        _dbContext = new MainDbContext(options);
-        _producerMock = new Mock<IMessageProducer>();
-        _serviceProviderMock = new Mock<IServiceProvider>();
-
-        // Mock the IServiceScopeFactory hierarchy for CreateAsyncScope()
-        Mock<IServiceScopeFactory> scopeFactoryMock = new();
-        Mock<IServiceScope> scopeMock = new();
-
-        _serviceProviderMock.Setup(x => x.GetService(typeof(IServiceScopeFactory))).Returns(scopeFactoryMock.Object);
-        scopeFactoryMock.Setup(x => x.CreateScope()).Returns(scopeMock.Object);
-        scopeMock.Setup(x => x.ServiceProvider).Returns(_serviceProviderMock.Object);
-
-        // Inject the In-Memory DbContext whenever the scope asks for it
-        _serviceProviderMock.Setup(x => x.GetService(typeof(MainDbContext))).Returns(_dbContext);
-
-        _service = new OutboxPublisherService(
-            _serviceProviderMock.Object, _producerMock.Object, new GuidGenerator(), TimeProvider.System, _logger);
+        _dbContext = await postgres.CreateEmptyDatabaseAsync();
+        _service = CreateService(_producerMock.Object, postgres.CreateContext);
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
-        _dbContext.Dispose();
-        _service.Dispose();
+        _disposables.ForEach(x => x.Dispose());
+        await _dbContext.DisposeAsync();
     }
 
     [Fact]
@@ -64,7 +47,7 @@ public sealed class OutboxPublisherServiceTests : IDisposable
 
         // Act
         await _service.StartAsync(cts.Token);
-        await Task.Delay(200, CancellationToken.None); // Allow the background loop to process
+        await WaitUntilAsync(() => _producerMock.Invocations.Count > 0);
         await cts.CancelAsync(); // Signal the loop to stop
 
         // Suppress expected cancellation exceptions during teardown
@@ -122,7 +105,7 @@ public sealed class OutboxPublisherServiceTests : IDisposable
 
         // Act
         await _service.StartAsync(cts.Token);
-        await Task.Delay(200, CancellationToken.None);
+        await WaitUntilAsync(() => _logger.Entries.Any(x => x.Level == LogLevel.Error));
         await cts.CancelAsync();
         await _service.StopAsync(CancellationToken.None);
 
@@ -160,7 +143,7 @@ public sealed class OutboxPublisherServiceTests : IDisposable
     {
         await AddEventsAsync("first", "broken", "third");
         EventMessage broken = await _dbContext.EventMessages.SingleAsync(x => x.Key == "broken", CancellationToken.None);
-        broken.Value = "{ not json";
+        broken.Value = "[]"; // Valid JSON, but not a product
         await _dbContext.SaveChangesAsync(CancellationToken.None);
         ConcurrentQueue<string> attempts = SetupPublish(_ => Task.CompletedTask);
 
@@ -171,7 +154,7 @@ public sealed class OutboxPublisherServiceTests : IDisposable
         Assert.Equal(["first", "third"], attempts);
         Assert.Equal(0, await _dbContext.EventMessages.CountAsync(CancellationToken.None));
         DeadLetterMessage deadLetter = await _dbContext.DeadLetterMessages.SingleAsync(CancellationToken.None);
-        Assert.Equal((broken.Id, "broken", "{ not json"), (deadLetter.OriginalMessageId, deadLetter.Key, deadLetter.Payload));
+        Assert.Equal((broken.Id, "broken", "[]"), (deadLetter.OriginalMessageId, deadLetter.Key, deadLetter.Payload));
     }
 
     [Fact]
@@ -208,25 +191,63 @@ public sealed class OutboxPublisherServiceTests : IDisposable
     [Fact]
     public async Task DatabaseFailureIsLogged()
     {
-        _serviceProviderMock.Setup(x => x.GetService(typeof(MainDbContext))).Throws(new TimeoutException("Database down"));
+        OutboxPublisherService service = CreateService(_producerMock.Object, () => throw new TimeoutException("Database down"));
 
-        await _service.StartAsync(CancellationToken.None);
+        await service.StartAsync(CancellationToken.None);
         await WaitUntilAsync(() => _logger.Entries.Any(x => x is { Level: LogLevel.Error, Exception: TimeoutException }));
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task OnlyOneInstancePublishesAndAnotherTakesOver()
+    {
+        await AddEventsAsync("first", "second");
+        ConcurrentQueue<string> attempts = SetupPublish((_, token) => Task.Delay(Timeout.Infinite, token));
+        await _service.StartAsync(CancellationToken.None);
+        await WaitUntilAsync(() => !attempts.IsEmpty);
+
+        // The first instance is still sending, so the second one must leave the events alone
+        Mock<IMessageProducer> otherProducer = new();
+        OutboxPublisherService waiting = CreateService(otherProducer.Object, postgres.CreateContext);
+        await waiting.StartAsync(CancellationToken.None);
+        await Task.Delay(500, CancellationToken.None);
+        await waiting.StopAsync(CancellationToken.None);
+        Assert.Empty(otherProducer.Invocations);
+
+        // Once the first instance stops, the lock is free
         await _service.StopAsync(CancellationToken.None);
+        OutboxPublisherService next = CreateService(otherProducer.Object, postgres.CreateContext);
+        await next.StartAsync(CancellationToken.None);
+        await WaitUntilAsync(() => otherProducer.Invocations.Count >= 2);
+        await next.StopAsync(CancellationToken.None);
+
+        Assert.Equal(["first", "second"], otherProducer.Invocations.Select(x => x.Arguments[1]));
+        Assert.Equal(0, await _dbContext.EventMessages.CountAsync(CancellationToken.None));
+        Assert.DoesNotContain(_logger.Entries, x => x.Level >= LogLevel.Warning);
+    }
+
+    private OutboxPublisherService CreateService(IMessageProducer producer, Func<MainDbContext> createContext)
+    {
+        ServiceProvider services = new ServiceCollection().AddScoped(_ => createContext()).BuildServiceProvider();
+        OutboxPublisherService service = new(services, producer, new GuidGenerator(), TimeProvider.System, _logger);
+        _disposables.AddRange([service, services]);
+
+        return service;
     }
 
     private async Task AddEventsAsync(params string[] keys)
     {
-        DateTime createdAt = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-
-        _dbContext.EventMessages.AddRange(keys.Select((key, index) => new EventMessage
+        // Saved one by one, so that each gets a later CreatedAt than the one before
+        foreach (string key in keys)
         {
-            Key = key,
-            EventType = nameof(ProductDeleted),
-            Value = JsonSerializer.Serialize(new ProductDeleted(Guid.NewGuid())),
-            CreatedAt = createdAt.AddSeconds(index)
-        }));
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
+            _dbContext.EventMessages.Add(new EventMessage
+            {
+                Key = key,
+                EventType = nameof(ProductDeleted),
+                Value = JsonSerializer.Serialize(new ProductDeleted(Guid.NewGuid()))
+            });
+            await _dbContext.SaveChangesAsync(CancellationToken.None);
+        }
     }
 
     private ConcurrentQueue<string> SetupPublish(Func<string, CancellationToken, Task> publish)
