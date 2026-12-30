@@ -1,192 +1,209 @@
 ﻿namespace ECommerce.Catalog.Test.BackgroundServices;
 
-public sealed class InventoryConsumerServiceTests : IDisposable
+[Collection<PostgresCollection>]
+public sealed class InventoryConsumerServiceTests(PostgresFixture postgres) : IAsyncLifetime
 {
-    private readonly MainDbContext _dbContext;
-    private readonly Mock<IMessageConsumer> _consumerMock;
+    private readonly Mock<IMessageConsumer> _consumerMock = new();
     private readonly TestLogger<InventoryConsumerService> _logger = new();
-    private readonly Mock<IServiceProvider> _serviceProviderMock;
-    private readonly InventoryConsumerService _service;
-    private readonly TopicPartitionOffset _position = new("inventory", new Partition(0), new Offset(42));
+    private readonly ConcurrentQueue<IntegrationEvent> _events = [];
+    private readonly ProductVariant _variant = new() { Sku = "SKU-1", BasePrice = 10, StockStatus = StockStatus.InStock };
 
-    public InventoryConsumerServiceTests()
+    private MainDbContext _dbContext = null!;
+    private ServiceProvider _services = null!;
+    private InventoryConsumerService _service = null!;
+    private volatile int _databaseFailures;
+
+    public async ValueTask InitializeAsync()
     {
-        DbContextOptions<MainDbContext> options = new DbContextOptionsBuilder<MainDbContext>()
-            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
-            .Options;
+        _dbContext = await postgres.CreateEmptyDatabaseAsync();
+        _dbContext.Products.Add(new Product { Title = "Laptop", Slug = "laptop", Category = new Category { Name = "Laptops", Slug = "laptops" }, Variants = [_variant] });
+        await _dbContext.SaveChangesAsync(CancellationToken.None);
+        _dbContext.ChangeTracker.Clear();
 
-        _dbContext = new MainDbContext(options);
-        _consumerMock = new Mock<IMessageConsumer>();
-        _serviceProviderMock = new Mock<IServiceProvider>();
+        // Like the real consumer, it waits for the next event until the app stops
+        _consumerMock.Setup(x => x.Consume(It.IsAny<CancellationToken>())).Returns((CancellationToken token) =>
+        {
+            if (_events.TryDequeue(out IntegrationEvent? next))
+            {
+                return next;
+            }
 
-        // Mock the IServiceScopeFactory hierarchy
-        Mock<IServiceScopeFactory> scopeFactoryMock = new();
-        Mock<IServiceScope> scopeMock = new();
+            token.WaitHandle.WaitOne();
+            throw new OperationCanceledException(token);
+        });
 
-        _serviceProviderMock.Setup(x => x.GetService(typeof(IServiceScopeFactory))).Returns(scopeFactoryMock.Object);
-        scopeFactoryMock.Setup(x => x.CreateScope()).Returns(scopeMock.Object);
-        scopeMock.Setup(x => x.ServiceProvider).Returns(_serviceProviderMock.Object);
-
-        // Inject the In-Memory DbContext
-        _serviceProviderMock.Setup(x => x.GetService(typeof(MainDbContext))).Returns(_dbContext);
-
-        _service = new InventoryConsumerService(_serviceProviderMock.Object, _consumerMock.Object, _logger);
-
-        // Pre-warm EF Core to force model compilation immediately, eliminating cold-start timeouts
-        _dbContext.Database.EnsureCreated();
-        _dbContext.ProcessedEvents.AnyAsync(CancellationToken.None).Wait(CancellationToken.None);
+        _services = new ServiceCollection().AddScoped(_ => CreateContext()).BuildServiceProvider();
+        _service = new InventoryConsumerService(_services, _consumerMock.Object, new GuidGenerator(), TimeProvider.System, _logger);
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
-        _dbContext.Dispose();
         _service.Dispose();
+        await _services.DisposeAsync();
+        await _dbContext.DisposeAsync();
     }
 
     [Fact]
-    public async Task ExecuteAsyncSuccessfullyUpdatesStockAndCommits()
+    public async Task StockChangeIsSavedAndCommitted()
     {
-        // Arrange
+        IntegrationEvent stockChanged = StockChanged(1, StockStatus.OutOfStock);
+
+        await RunUntilCommittedAsync(stockChanged);
+
+        Assert.Equal(StockStatus.OutOfStock, await GetStockStatusAsync());
+        Assert.True(await _dbContext.ProcessedEvents.AnyAsync(x => x.Id == stockChanged.EventId, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task DuplicateIsCommittedWithoutChangingStock()
+    {
+        IntegrationEvent soldOut = StockChanged(1, StockStatus.OutOfStock);
+        IntegrationEvent restocked = StockChanged(2, StockStatus.InStock);
+
+        // An old event that arrives again must not overwrite the newer stock
+        await RunUntilCommittedAsync(soldOut, restocked, soldOut with { Position = Position(3) });
+
+        Assert.Equal(StockStatus.InStock, await GetStockStatusAsync());
+    }
+
+    [Fact]
+    public async Task OtherEventTypesAreCommittedAndIgnored()
+    {
+        IntegrationEvent other = new(Guid.NewGuid(), "key", nameof(ProductDeletedAvro), new ProductDeletedAvro(), Position(1));
+
+        await RunUntilCommittedAsync(other);
+
+        Assert.Equal(0, await _dbContext.ProcessedEvents.CountAsync(CancellationToken.None));
+        Assert.Equal(0, await _dbContext.DeadLetterMessages.CountAsync(CancellationToken.None));
+    }
+
+    // It can never be processed, so it must not hold up the others
+    [Fact]
+    public async Task WrongPayloadMovesToDeadLetters()
+    {
+        IntegrationEvent broken = new(Guid.NewGuid(), "key", nameof(InventoryLevelChangedAvro), new ProductDeletedAvro { Id = Guid.NewGuid() }, Position(1));
+
+        await RunUntilCommittedAsync(broken, StockChanged(2, StockStatus.LowStock));
+
+        DeadLetterMessage deadLetter = await _dbContext.DeadLetterMessages.SingleAsync(CancellationToken.None);
+        Assert.Equal((broken.EventId, "key", "InventoryConsumer"), (deadLetter.OriginalMessageId, deadLetter.Key, deadLetter.Source));
+        Assert.Equal(DateTime.UtcNow, deadLetter.FailedAt, TimeSpan.FromMinutes(1));
+        Assert.Equal(StockStatus.LowStock, await GetStockStatusAsync());
+        VerifyCommitted(1, 2);
+    }
+
+    [Fact]
+    public async Task InvalidStatusMovesToDeadLetters()
+    {
+        IntegrationEvent invalid = StockChanged(1, (StockStatus)99);
+
+        await RunUntilCommittedAsync(invalid);
+
+        Assert.Equal(StockStatus.InStock, await GetStockStatusAsync());
+        AssertWarning($"{invalid.EventId}", "99");
+        await AssertDeadLetterAsync(invalid, "\"Status\": 99");
+    }
+
+    [Fact]
+    public async Task UnknownVariantMovesToDeadLetters()
+    {
         Guid variantId = Guid.NewGuid();
-        Guid eventId = Guid.NewGuid();
-
-        _dbContext.ProductVariants.Add(new ProductVariant { Id = variantId, Sku = "SKU-1", StockStatus = StockStatus.InStock });
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-
-        // Pass the actual Avro generated object
-        InventoryLevelChangedAvro payload = new()
+        IntegrationEvent unknown = StockChanged(1, StockStatus.OutOfStock) with
         {
-            VariantId = variantId,
-            Sku = "SKU-1",
-            Status = (int)StockStatus.OutOfStock
+            Payload = new InventoryLevelChangedAvro { VariantId = variantId, Sku = "SKU-2", Status = (int)StockStatus.OutOfStock }
         };
 
-        IntegrationEvent incomingEvent = new(eventId, "key", nameof(InventoryLevelChangedAvro), payload, _position);
+        await RunUntilCommittedAsync(unknown);
 
-        _consumerMock.SetupSequence(x => x.Consume(It.IsAny<CancellationToken>()))
-            .Returns(incomingEvent)
-            .Throws(new OperationCanceledException(CancellationToken.None));
+        Assert.Equal(StockStatus.InStock, await GetStockStatusAsync());
+        AssertWarning($"{unknown.EventId}", $"{variantId}");
+        await AssertDeadLetterAsync(unknown, $"{variantId}");
+    }
 
-        using CancellationTokenSource cts = new();
+    // Kafka already moved on, so committing a later event would lose the one that failed
+    [Fact]
+    public async Task DatabaseFailureDoesNotLoseTheEvent()
+    {
+        _databaseFailures = 1;
+        IntegrationEvent failsFirst = StockChanged(1, StockStatus.OutOfStock);
+        IntegrationEvent later = StockChanged(2, StockStatus.LowStock);
 
-        // Act
-        await _service.StartAsync(cts.Token);
-        await Task.Delay(500, CancellationToken.None);
-        await cts.CancelAsync();
-        await _service.StopAsync(CancellationToken.None);
+        await RunUntilCommittedAsync(failsFirst, later);
 
-        // Assert
-        ProductVariant? variant = await _dbContext.ProductVariants.FindAsync([variantId], cancellationToken: CancellationToken.None);
-        Assert.NotNull(variant);
-        Assert.Equal(StockStatus.OutOfStock, variant.StockStatus);
-
-        bool isProcessed = await _dbContext.ProcessedEvents.AnyAsync(x => x.Id == eventId, CancellationToken.None);
-        Assert.True(isProcessed);
-
-        _consumerMock.Verify(x => x.Commit(_position), Times.Once);
+        Assert.Equal(2, await _dbContext.ProcessedEvents.CountAsync(CancellationToken.None));
+        Assert.Equal(0, await _dbContext.DeadLetterMessages.CountAsync(CancellationToken.None));
+        Assert.Equal(StockStatus.LowStock, await GetStockStatusAsync());
+        Assert.Contains(_logger.Entries, x => x is { Level: LogLevel.Error, Exception: TimeoutException });
+        VerifyCommitted(1, 2);
     }
 
     [Fact]
-    public async Task ExecuteAsyncIgnoresAlreadyProcessedEvents()
+    public async Task StoppingWithoutEventsLogsNoError()
     {
-        // Arrange
-        Guid eventId = Guid.NewGuid();
-
-        _dbContext.ProcessedEvents.Add(new ProcessedEvent { Id = eventId });
-        await _dbContext.SaveChangesAsync(CancellationToken.None);
-
-        InventoryLevelChangedAvro payload = new() { VariantId = Guid.NewGuid(), Sku = "SKU-1", Status = 1 };
-        IntegrationEvent incomingEvent = new(eventId, "key", nameof(InventoryLevelChangedAvro), payload, _position);
-
-        _consumerMock.SetupSequence(x => x.Consume(It.IsAny<CancellationToken>()))
-            .Returns(incomingEvent)
-            .Throws(new OperationCanceledException(CancellationToken.None));
-
-        using CancellationTokenSource cts = new();
-
-        // Act
-        await _service.StartAsync(cts.Token);
-        await Task.Delay(500, CancellationToken.None);
-        await cts.CancelAsync();
+        await _service.StartAsync(CancellationToken.None);
+        await Task.Delay(100, CancellationToken.None);
         await _service.StopAsync(CancellationToken.None);
 
-        // Assert
-        _consumerMock.Verify(x => x.Commit(_position), Times.Once);
-        Assert.Single(_logger.Entries, x => x.Level == LogLevel.Debug && x.Message == $"Skipping duplicate event {eventId}");
+        Assert.DoesNotContain(_logger.Entries, x => x.Level >= LogLevel.Warning);
     }
 
-    [Fact]
-    public async Task ExecuteAsyncIgnoresIrrelevantEventTypes()
+    private MainDbContext CreateContext()
     {
-        // Arrange
-        Mock<ISpecificRecord> dummyPayload = new();
-        IntegrationEvent incomingEvent = new(Guid.NewGuid(), "key", "SomeOtherEventAvro", dummyPayload.Object, _position);
+        if (_databaseFailures > 0)
+        {
+            _databaseFailures--;
+            throw new TimeoutException("Database down");
+        }
 
-        _consumerMock.SetupSequence(x => x.Consume(It.IsAny<CancellationToken>()))
-            .Returns(incomingEvent)
-            .Throws(new OperationCanceledException(CancellationToken.None));
-
-        using CancellationTokenSource cts = new();
-
-        // Act
-        await _service.StartAsync(cts.Token);
-        await Task.Delay(500, CancellationToken.None);
-        await cts.CancelAsync();
-        await _service.StopAsync(CancellationToken.None);
-
-        // Assert
-        _consumerMock.Verify(x => x.Commit(_position), Times.Once);
-        Assert.DoesNotContain(_logger.Entries, x => x.Message.Contains("Successfully processed", StringComparison.Ordinal));
+        return postgres.CreateContext();
     }
 
-    [Fact]
-    public async Task ExecuteAsyncThrowsAndRetriesOnBadPayloadType()
+    // Runs the service until the last event is committed
+    private async Task RunUntilCommittedAsync(params IntegrationEvent[] events)
     {
-        // Arrange
-        Mock<ISpecificRecord> wrongPayloadType = new(); // Not InventoryLevelChangedAvro
-        IntegrationEvent incomingEvent = new(Guid.NewGuid(), "key", nameof(InventoryLevelChangedAvro), wrongPayloadType.Object, _position);
+        TaskCompletionSource committed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TopicPartitionOffset last = events[^1].Position;
+        _consumerMock.Setup(x => x.Commit(last)).Callback(committed.SetResult);
+        Array.ForEach(events, _events.Enqueue);
 
-        _consumerMock.SetupSequence(x => x.Consume(It.IsAny<CancellationToken>()))
-            .Returns(incomingEvent)
-            .Throws(new OperationCanceledException(CancellationToken.None));
-
-        using CancellationTokenSource cts = new();
-
-        // Act
-        await _service.StartAsync(cts.Token);
-        await Task.Delay(200, CancellationToken.None);
-        await cts.CancelAsync();
+        await _service.StartAsync(CancellationToken.None);
+        await committed.Task.WaitAsync(TimeSpan.FromSeconds(15), CancellationToken.None);
         await _service.StopAsync(CancellationToken.None);
-
-        // Assert: Casting failure should be caught by the general exception handler and trigger exponential backoff
-        Assert.Contains(_logger.Entries, x => x.Level == LogLevel.Warning && x.Exception is not null && x.Message.StartsWith("Error processing inventory message", StringComparison.Ordinal));
-        _consumerMock.Verify(x => x.Commit(It.IsAny<TopicPartitionOffset>()), Times.Never);
     }
 
-    [Fact]
-    public async Task ExecuteAsyncCatchesExceptionsAndRetriesWithExponentialBackoff()
+    private IntegrationEvent StockChanged(int position, StockStatus status) => new(
+        Guid.NewGuid(),
+        "key",
+        nameof(InventoryLevelChangedAvro),
+        new InventoryLevelChangedAvro { VariantId = _variant.Id, Sku = _variant.Sku, Status = (int)status },
+        Position(position));
+
+    private static TopicPartitionOffset Position(int position) => new("inventory", new Partition(0), new Offset(position));
+
+    private Task<StockStatus> GetStockStatusAsync() =>
+        _dbContext.ProductVariants.Where(x => x.Id == _variant.Id).Select(x => x.StockStatus).SingleAsync(CancellationToken.None);
+
+    // The payload must hold the original values, or nobody can repair the event later
+    private async Task AssertDeadLetterAsync(IntegrationEvent source, string payloadPart)
     {
-        // Arrange
-        InventoryLevelChangedAvro payload = new() { VariantId = Guid.NewGuid(), Sku = "SKU-1", Status = 1 };
-        IntegrationEvent incomingEvent = new(Guid.NewGuid(), "key", nameof(InventoryLevelChangedAvro), payload, _position);
+        DeadLetterMessage deadLetter = await _dbContext.DeadLetterMessages.SingleAsync(CancellationToken.None);
 
-        // Simulate database outage
-        _serviceProviderMock.Setup(x => x.GetService(typeof(MainDbContext))).Throws(new TimeoutException("Database down"));
+        Assert.Equal(source.EventId, deadLetter.OriginalMessageId);
+        Assert.Contains(payloadPart, deadLetter.Payload, StringComparison.Ordinal);
+    }
 
-        _consumerMock.SetupSequence(x => x.Consume(It.IsAny<CancellationToken>()))
-            .Returns(incomingEvent)
-            .Throws(new OperationCanceledException(CancellationToken.None));
+    private void AssertWarning(params string[] details)
+    {
+        LogEntry warning = Assert.Single(_logger.Entries, x => x.Level >= LogLevel.Warning);
 
-        using CancellationTokenSource cts = new();
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.All(details, x => Assert.Contains(x, warning.Message, StringComparison.Ordinal));
+    }
 
-        // Act
-        await _service.StartAsync(cts.Token);
-        await Task.Delay(200, CancellationToken.None);
-        await cts.CancelAsync();
-        await _service.StopAsync(CancellationToken.None);
-
-        // Assert: The failure is logged as a warning, because the message is retried
-        Assert.Contains(_logger.Entries, x => x.Level == LogLevel.Warning && x.Exception is not null && x.Message.StartsWith("Error processing inventory message", StringComparison.Ordinal));
-        _consumerMock.Verify(x => x.Commit(It.IsAny<TopicPartitionOffset>()), Times.Never);
+    private void VerifyCommitted(params int[] positions)
+    {
+        Assert.Equal(positions.Select(Position), _consumerMock.Invocations
+            .Where(x => x.Method.Name == nameof(IMessageConsumer.Commit))
+            .Select(x => (TopicPartitionOffset)x.Arguments[0]!));
     }
 }

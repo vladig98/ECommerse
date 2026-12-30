@@ -24,7 +24,7 @@ public sealed class PostgresFixture : IAsyncLifetime
         MainDbContext dbContext = CreateContext();
 
         // CASCADE also empties the products, variants and media
-        await dbContext.Database.ExecuteSqlRawAsync("""TRUNCATE "Categories", "VariantAttributes", "EventMessages", "DeadLetterMessages" CASCADE""", CancellationToken.None);
+        await dbContext.Database.ExecuteSqlRawAsync("""TRUNCATE "Categories", "VariantAttributes", "EventMessages", "DeadLetterMessages", "ProcessedEvents" CASCADE""", CancellationToken.None);
 
         return dbContext;
     }

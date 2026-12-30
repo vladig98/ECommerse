@@ -12,15 +12,18 @@ public static class IntegrationEventExtensions
             };
         }
 
-        public DeadLetterMessage ToDeadLetter(string error)
+        public DeadLetterMessage ToDeadLetter(Guid id, string error, DateTime failedAt)
         {
             return new DeadLetterMessage()
             {
+                Id = id,
                 OriginalMessageId = integrationEvent.EventId,
                 Source = "InventoryConsumer",
                 EventType = integrationEvent.EventType,
                 Payload = JsonSerializer.Serialize((object)integrationEvent.Payload),
-                ErrorReason = error
+                ErrorReason = error,
+                FailedAt = failedAt,
+                Key = integrationEvent.Key
             };
         }
     }

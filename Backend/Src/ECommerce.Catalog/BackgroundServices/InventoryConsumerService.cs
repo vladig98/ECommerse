@@ -3,135 +3,110 @@
 public class InventoryConsumerService(
     IServiceProvider serviceProvider,
     IMessageConsumer messageConsumer,
+    IGuidGenerator guidGenerator,
+    TimeProvider timeProvider,
     ILogger<InventoryConsumerService> logger) : BackgroundService
 {
-    private const string topic = "inventory";
-    private const int MaxRetries = 5;
+    private const string Topic = "inventory";
+    private const int DelayInSeconds = 5;
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        return Task.Factory.StartNew(
-            () => RunConsumerLoop(stoppingToken),
-            stoppingToken,
-            TaskCreationOptions.LongRunning,
-            TaskScheduler.Default).Unwrap();
-    }
-
-    private async Task RunConsumerLoop(CancellationToken stoppingToken)
-    {
-        logger.LogInformation("Starting Inventory Consumer...");
-        messageConsumer.Subscribe(topic);
-
-        int retryCount = 0;
+        messageConsumer.Subscribe(Topic);
         IntegrationEvent? pendingEvent = null;
 
-        try
+        while (!stoppingToken.IsCancellationRequested)
         {
-            while (!stoppingToken.IsCancellationRequested)
+            try
             {
-                try
+                pendingEvent ??= messageConsumer.Consume(stoppingToken);
+                if (pendingEvent is null)
                 {
-                    if (pendingEvent is null)
-                    {
-                        pendingEvent = messageConsumer.Consume(stoppingToken);
-                        if (pendingEvent is null)
-                        {
-                            continue;
-                        }
-                    }
-
-                    if (pendingEvent is not { EventType: nameof(InventoryLevelChangedAvro) })
-                    {
-                        CommitAndReset(ref pendingEvent, ref retryCount);
-                        continue;
-                    }
-
-                    await using AsyncServiceScope scope = serviceProvider.CreateAsyncScope();
-                    MainDbContext dbContext = scope.ServiceProvider.GetRequiredService<MainDbContext>();
-
-                    bool alreadyProcessed = await dbContext.ProcessedEvents
-                        .AnyAsync(x => x.Id == pendingEvent.EventId, stoppingToken);
-
-                    if (alreadyProcessed)
-                    {
-                        logger.LogDebug("Skipping duplicate event {EventId}", pendingEvent.EventId);
-                        CommitAndReset(ref pendingEvent, ref retryCount);
-                        continue;
-                    }
-
-                    if (pendingEvent.Payload is not InventoryLevelChangedAvro levelChanged)
-                    {
-                        throw new InvalidOperationException("Payload was not of type InventoryLevelChangedAvro.");
-                    }
-
-                    ProductVariant? variant = await dbContext.ProductVariants
-                        .FirstOrDefaultAsync(x => x.Id == levelChanged.VariantId, stoppingToken);
-
-                    if (variant is not null && variant.StockStatus != (StockStatus)levelChanged.Status)
-                    {
-                        variant.StockStatus = (StockStatus)levelChanged.Status;
-                    }
-
-                    dbContext.ProcessedEvents.Add(new ProcessedEvent { Id = pendingEvent.EventId });
-                    await dbContext.SaveChangesAsync(stoppingToken);
-
-                    logger.LogDebug("Successfully processed and committed event {EventId}", pendingEvent.EventId);
-                    CommitAndReset(ref pendingEvent, ref retryCount);
+                    continue;
                 }
-                catch (Exception ex)
-                {
-                    retryCount++;
 
-                    if (retryCount >= MaxRetries)
-                    {
-                        logger.LogError(ex, "Poison message detected {EventId} after {Max} retries. Routing to DLQ.", pendingEvent?.EventId, MaxRetries);
-
-                        await using AsyncServiceScope dlqScope = serviceProvider.CreateAsyncScope();
-                        MainDbContext dlqContext = dlqScope.ServiceProvider.GetRequiredService<MainDbContext>();
-
-                        DeadLetterMessage dlqMessage = new()
-                        {
-                            Id = Guid.NewGuid(),
-                            OriginalMessageId = pendingEvent?.EventId,
-                            Source = "InventoryConsumer",
-                            EventType = pendingEvent?.EventType ?? "Unknown",
-                            Payload = pendingEvent?.Payload != null
-                                ? JsonSerializer.Serialize((object)pendingEvent.Payload)
-                                : "{}",
-                            ErrorReason = ex.Message,
-                            FailedAt = DateTime.UtcNow
-                        };
-
-                        dlqContext.DeadLetterMessages.Add(dlqMessage);
-                        await dlqContext.SaveChangesAsync(stoppingToken);
-
-                        CommitAndReset(ref pendingEvent, ref retryCount);
-                    }
-                    else
-                    {
-                        // Exponential backoff: 2, 4, 8, 16 seconds...
-                        int backoffSeconds = (int)Math.Pow(2, retryCount);
-                        logger.LogWarning(ex, "Error processing inventory message. Retrying in {Delay} seconds...", backoffSeconds);
-                        await Task.Delay(TimeSpan.FromSeconds(backoffSeconds), stoppingToken);
-                    }
-                }
+                await ProcessAsync(pendingEvent, stoppingToken);
+                messageConsumer.Commit(pendingEvent.Position);
+                pendingEvent = null;
             }
-        }
-        catch (OperationCanceledException)
-        {
-            logger.LogInformation("Inventory consumer cancellation requested.");
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Processing event {EventId} failed, will try again", pendingEvent?.EventId);
+                await Task.Delay(TimeSpan.FromSeconds(DelayInSeconds), stoppingToken);
+            }
         }
     }
 
-    private void CommitAndReset(ref IntegrationEvent? pendingEvent, ref int retryCount)
+    private async Task ProcessAsync(IntegrationEvent pendingEvent, CancellationToken stoppingToken)
     {
-        // It's null when reading the message itself failed
-        if (pendingEvent is not null)
+        if (pendingEvent is not { EventType: nameof(InventoryLevelChangedAvro) })
         {
-            messageConsumer.Commit(pendingEvent.Position);
+            logger.LogDebug("Event is not of type {EventType}", nameof(InventoryLevelChangedAvro));
+            return;
         }
 
-        pendingEvent = null;
-        retryCount = 0;
+        await using AsyncServiceScope scope = serviceProvider.CreateAsyncScope();
+        MainDbContext dbContext = scope.ServiceProvider.GetRequiredService<MainDbContext>();
+
+        bool alreadyProcessed = await dbContext.ProcessedEvents
+            .AnyAsync(x => x.Id == pendingEvent.EventId, stoppingToken);
+
+        if (alreadyProcessed)
+        {
+            logger.LogDebug("Skipping duplicate event {EventId}", pendingEvent.EventId);
+            return;
+        }
+
+        ProcessedEvent processed = pendingEvent.ToProcessedEvent();
+        dbContext.ProcessedEvents.Add(processed);
+
+        if (pendingEvent.Payload is not InventoryLevelChangedAvro levelChanged)
+        {
+            logger.LogWarning("Event {EventId} wasn't of type {EventType}", pendingEvent.EventId, nameof(InventoryLevelChangedAvro));
+            await AddToDLQ(dbContext, pendingEvent, $"Payload was not of type {nameof(InventoryLevelChangedAvro)}.", stoppingToken);
+
+            return;
+        }
+
+        bool isValidStatus = Enum.IsDefined(typeof(StockStatus), levelChanged.Status);
+        if (!isValidStatus)
+        {
+            logger.LogWarning("Event {EventId} has an invalid stock status {Status}", pendingEvent.EventId, levelChanged.Status);
+            await AddToDLQ(dbContext, pendingEvent, "Event has an invalid stock status.", stoppingToken);
+
+            return;
+        }
+
+        ProductVariant? variant = await dbContext.ProductVariants
+                    .FirstOrDefaultAsync(x => x.Id == levelChanged.VariantId, stoppingToken);
+
+        if (variant is null)
+        {
+            logger.LogWarning("Event {EventId} is for variant {VariantId}, which does not exist", pendingEvent.EventId, levelChanged.VariantId);
+            await AddToDLQ(dbContext, pendingEvent, $"Event is for variant {levelChanged.VariantId}, which does not exist.", stoppingToken);
+
+            return;
+        }
+
+        StockStatus status = (StockStatus)levelChanged.Status;
+        if (variant.StockStatus != status)
+        {
+            variant.StockStatus = status;
+        }
+
+        await dbContext.SaveChangesAsync(stoppingToken);
+        logger.LogDebug("Successfully processed and committed event {EventId}", pendingEvent.EventId);
+    }
+
+    private async Task AddToDLQ(MainDbContext dbContext, IntegrationEvent pendingEvent, string error, CancellationToken stoppingToken)
+    {
+        DeadLetterMessage dlqMessage = pendingEvent.ToDeadLetter(guidGenerator.NewV7(), error, timeProvider.GetUtcNow().UtcDateTime);
+
+        dbContext.DeadLetterMessages.Add(dlqMessage);
+        await dbContext.SaveChangesAsync(stoppingToken);
     }
 }
