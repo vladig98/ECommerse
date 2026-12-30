@@ -1,5 +1,6 @@
 ﻿global using Avro.Specific;
 global using Confluent.Kafka;
+global using Confluent.SchemaRegistry;
 global using ECommerce.Catalog.Attributes;
 global using ECommerce.Catalog.BackgroundServices;
 global using ECommerce.Catalog.Data;
@@ -47,6 +48,7 @@ global using System.Collections.Concurrent;
 global using System.Collections.Generic;
 global using System.ComponentModel.DataAnnotations;
 global using System.Diagnostics;
+global using System.IO;
 global using System.Linq;
 global using System.Net;
 global using System.Net.Http;

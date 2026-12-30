@@ -32,7 +32,6 @@ try
         .ConfigureRouting()
         .ConfigureSerilog()
         .ConfigureAuth()
-        .MapSettings()
         .AddCache()
         .AddOpenTelemetry()
         .AddKafkaAvroSchema()

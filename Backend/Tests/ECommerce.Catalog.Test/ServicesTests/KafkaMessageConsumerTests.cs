@@ -5,6 +5,8 @@ public sealed class KafkaMessageConsumerTests : IDisposable
     private readonly Mock<IConsumer<string, ISpecificRecord>> _kafkaConsumerMock;
     private readonly TestLogger<KafkaMessageConsumer> _logger = new();
     private readonly KafkaMessageConsumer _consumerService;
+    private readonly TopicPartitionOffset _position = new("inventory", new Partition(2), new Offset(41));
+    private readonly TopicPartitionOffset _nextPosition = new("inventory", new Partition(2), new Offset(42));
 
     public KafkaMessageConsumerTests()
     {
@@ -23,19 +25,46 @@ public sealed class KafkaMessageConsumerTests : IDisposable
     }
 
     [Fact]
-    public void ConsumeReturnsNullWhenMessageIsNull()
+    public void EmptyMessageIsUnreadable()
     {
-        // Arrange
-        ConsumeResult<string, ISpecificRecord> emptyResult = new();
+        _kafkaConsumerMock.Setup(x => x.Consume(It.IsAny<CancellationToken>())).Returns(new ConsumeResult<string, ISpecificRecord>
+        {
+            TopicPartitionOffset = _position,
+            Message = new Message<string, ISpecificRecord> { Key = "variant-1", Value = null! }
+        });
 
-        _kafkaConsumerMock.Setup(x => x.Consume(It.IsAny<CancellationToken>()))
-            .Returns(emptyResult);
+        IntegrationEvent result = _consumerService.Consume(CancellationToken.None);
 
-        // Act
-        IntegrationEvent? result = _consumerService.Consume(CancellationToken.None);
+        Assert.Null(result.Payload);
+        Assert.Equal(new UnreadableMessage(null, "The message is empty."), result.Unreadable);
+        Assert.Equal(("variant-1", _nextPosition), (result.Key, result.Position));
+    }
 
-        // Assert
-        Assert.Null(result);
+    // The original bytes are needed to repair the message, and the position to get past it
+    [Fact]
+    public void BrokenMessageIsReturnedWithItsOriginalContent()
+    {
+        Guid eventId = Guid.NewGuid();
+        byte[] value = Encoding.UTF8.GetBytes("garbage");
+        SetupFailure(ErrorCode.Local_ValueDeserialization, new InvalidDataException("Not Avro"), value, eventId);
+
+        IntegrationEvent result = _consumerService.Consume(CancellationToken.None);
+
+        Assert.Null(result.Payload);
+        Assert.Equal(new UnreadableMessage(value, "Not Avro"), result.Unreadable);
+        Assert.Equal((eventId, "key", _nextPosition), (result.EventId, result.Key, result.Position)); // Without the 0 in the key
+        _kafkaConsumerMock.Verify(x => x.Seek(It.IsAny<TopicPartitionOffset>()), Times.Never);
+    }
+
+    // Kafka moves on after a failure, so without going back a good message would be lost
+    [Fact]
+    public void RegistryFailureGoesBackToTheSameMessage()
+    {
+        SetupFailure(ErrorCode.Local_ValueDeserialization, new HttpRequestException("Connection refused"), [], Guid.NewGuid());
+
+        Assert.Throws<ConsumeException>(() => _consumerService.Consume(CancellationToken.None));
+
+        _kafkaConsumerMock.Verify(x => x.Seek(_position), Times.Once);
     }
 
     [Fact]
@@ -118,19 +147,15 @@ public sealed class KafkaMessageConsumerTests : IDisposable
         Assert.Single(_logger.Entries, x => x.Level == LogLevel.Warning && x.Message.Contains("missing or invalid 'eventId'", StringComparison.Ordinal));
     }
 
+    // It isn't about one message, so there is nothing to go back to or to put in the dead letters
     [Fact]
-    public void ConsumeReturnsNullAndLogsErrorOnConsumeException()
+    public void KafkaFailureIsPassedOn()
     {
-        // Arrange
-        _kafkaConsumerMock.Setup(x => x.Consume(It.IsAny<CancellationToken>()))
-            .Throws(new ConsumeException(new ConsumeResult<byte[], byte[]>(), new Error(ErrorCode.BrokerNotAvailable)));
+        SetupFailure(ErrorCode.BrokerNotAvailable, null, [], Guid.NewGuid());
 
-        // Act
-        IntegrationEvent? result = _consumerService.Consume(CancellationToken.None);
+        Assert.Throws<ConsumeException>(() => _consumerService.Consume(CancellationToken.None));
 
-        // Assert
-        Assert.Null(result);
-        Assert.Single(_logger.Entries, x => x is { Level: LogLevel.Error, Exception: ConsumeException });
+        _kafkaConsumerMock.Verify(x => x.Seek(It.IsAny<TopicPartitionOffset>()), Times.Never);
     }
 
     // Kafka continues at the committed position, so it must be the one after the message
@@ -168,6 +193,22 @@ public sealed class KafkaMessageConsumerTests : IDisposable
         _consumerService.Dispose();
 
         _kafkaConsumerMock.Verify(x => x.Close(), Times.Once);
+    }
+
+    private void SetupFailure(ErrorCode code, Exception? cause, byte[] value, Guid eventId)
+    {
+        ConsumeResult<byte[], byte[]> record = new()
+        {
+            TopicPartitionOffset = _position,
+            Message = new Message<byte[], byte[]>
+            {
+                Key = Encoding.UTF8.GetBytes("k\0ey"),
+                Value = value,
+                Headers = [new Header("eventId", Encoding.UTF8.GetBytes(eventId.ToString()))]
+            }
+        };
+
+        _kafkaConsumerMock.Setup(x => x.Consume(It.IsAny<CancellationToken>())).Throws(new ConsumeException(record, new Error(code), cause));
     }
 
     public void Dispose() => _consumerService.Dispose();

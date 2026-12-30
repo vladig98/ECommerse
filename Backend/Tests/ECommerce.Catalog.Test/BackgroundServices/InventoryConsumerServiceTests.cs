@@ -120,6 +120,22 @@ public sealed class InventoryConsumerServiceTests(PostgresFixture postgres) : IA
         await AssertDeadLetterAsync(unknown, $"{variantId}");
     }
 
+    [Fact]
+    public async Task UnreadableMessageMovesToDeadLettersWithItsOriginalContent()
+    {
+        byte[] content = [0, 1, 2, 255];
+        IntegrationEvent unreadable = new(Guid.NewGuid(), "key", "Unknown", null, Position(1), new UnreadableMessage(content, "Not Avro"));
+
+        // The database fails first, and the message must survive that too
+        _databaseFailures = 1;
+        await RunUntilCommittedAsync(unreadable, StockChanged(2, StockStatus.LowStock));
+
+        await AssertDeadLetterAsync(unreadable, Convert.ToBase64String(content));
+        Assert.Equal("Not Avro", (await _dbContext.DeadLetterMessages.SingleAsync(CancellationToken.None)).ErrorReason);
+        Assert.Equal(StockStatus.LowStock, await GetStockStatusAsync());
+        VerifyCommitted(1, 2);
+    }
+
     // Kafka already moved on, so committing a later event would lose the one that failed
     [Fact]
     public async Task DatabaseFailureDoesNotLoseTheEvent()

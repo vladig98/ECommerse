@@ -20,7 +20,7 @@ public static class IntegrationEventExtensions
                 OriginalMessageId = integrationEvent.EventId,
                 Source = "InventoryConsumer",
                 EventType = integrationEvent.EventType,
-                Payload = JsonSerializer.Serialize((object)integrationEvent.Payload),
+                Payload = JsonSerializer.Serialize(integrationEvent.Payload ?? (object?)integrationEvent.Unreadable),
                 ErrorReason = error,
                 FailedAt = failedAt,
                 Key = integrationEvent.Key

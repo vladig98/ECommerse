@@ -20,11 +20,6 @@ public class InventoryConsumerService(
             try
             {
                 pendingEvent ??= messageConsumer.Consume(stoppingToken);
-                if (pendingEvent is null)
-                {
-                    continue;
-                }
-
                 await ProcessAsync(pendingEvent, stoppingToken);
                 messageConsumer.Commit(pendingEvent.Position);
                 pendingEvent = null;
@@ -43,7 +38,7 @@ public class InventoryConsumerService(
 
     private async Task ProcessAsync(IntegrationEvent pendingEvent, CancellationToken stoppingToken)
     {
-        if (pendingEvent is not { EventType: nameof(InventoryLevelChangedAvro) })
+        if (pendingEvent is { Unreadable: null, EventType: not nameof(InventoryLevelChangedAvro) })
         {
             logger.LogDebug("Event is not of type {EventType}", nameof(InventoryLevelChangedAvro));
             return;
@@ -63,6 +58,14 @@ public class InventoryConsumerService(
 
         ProcessedEvent processed = pendingEvent.ToProcessedEvent();
         dbContext.ProcessedEvents.Add(processed);
+
+        if (pendingEvent.Unreadable is not null)
+        {
+            logger.LogWarning("Event {EventId} can't be read: {Error}", pendingEvent.EventId, pendingEvent.Unreadable.Error);
+            await AddToDLQ(dbContext, pendingEvent, pendingEvent.Unreadable.Error, stoppingToken);
+
+            return;
+        }
 
         if (pendingEvent.Payload is not InventoryLevelChangedAvro levelChanged)
         {

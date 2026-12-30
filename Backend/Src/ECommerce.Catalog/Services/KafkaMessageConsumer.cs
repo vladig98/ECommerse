@@ -5,34 +5,48 @@ public class KafkaMessageConsumer(
     IGuidGenerator guidGenerator,
     ILogger<KafkaMessageConsumer> logger) : IMessageConsumer
 {
+    private const string UnknownEventType = "Unknown";
+
     public void Subscribe(string topic)
     {
         consumer.Subscribe(topic);
     }
 
-    public IntegrationEvent? Consume(CancellationToken token)
+    public IntegrationEvent Consume(CancellationToken token)
     {
         try
         {
             ConsumeResult<string, ISpecificRecord> result = consumer.Consume(token);
-            if (result is not { Message.Value: not null })
-            {
-                return null;
-            }
+            ISpecificRecord? payload = result.Message.Value;
 
-            ISpecificRecord avroMessage = result.Message.Value;
-            Guid eventId = GetEventId(result.Message.Headers);
-
-            string eventType = avroMessage.Schema.Name;
-            string key = result.Message.Key ?? string.Empty;
-
-            TopicPartitionOffset position = new(result.TopicPartition, result.Offset + 1);
-            return new IntegrationEvent(eventId, key, eventType, avroMessage, position);
+            return new IntegrationEvent(
+                GetEventId(result.Message.Headers),
+                result.Message.Key ?? string.Empty,
+                payload?.Schema.Name ?? UnknownEventType,
+                payload,
+                GetNextPosition(result.TopicPartitionOffset),
+                payload is null ? new UnreadableMessage(null, "The message is empty.") : null);
         }
-        catch (ConsumeException cex)
+        catch (ConsumeException ex) when (ex.InnerException is InvalidDataException)
         {
-            logger.LogError(cex, "Kafka consume error or Schema Registry deserialization failure.");
-            return null;
+            ConsumeResult<byte[], byte[]> record = ex.ConsumerRecord;
+
+            // PostgreSQL can't store the character 0, and a broken message may contain it
+            string key = Encoding.UTF8.GetString(record.Message.Key ?? []).Replace("\0", string.Empty, StringComparison.Ordinal);
+
+            return new IntegrationEvent(
+                GetEventId(record.Message.Headers),
+                key,
+                UnknownEventType,
+                null,
+                GetNextPosition(record.TopicPartitionOffset),
+                new UnreadableMessage(record.Message.Value, ex.InnerException.Message));
+        }
+        catch (ConsumeException ex) when (ex.Error.Code == ErrorCode.Local_ValueDeserialization)
+        {
+            // The schema registry is down. Kafka already moved on, so go back to read the same message again
+            consumer.Seek(ex.ConsumerRecord.TopicPartitionOffset);
+            throw;
         }
     }
 
@@ -45,6 +59,12 @@ public class KafkaMessageConsumer(
     {
         consumer.Close();
         GC.SuppressFinalize(this);
+    }
+
+    // Kafka continues at the committed position, so it has to be the one after the message
+    private static TopicPartitionOffset GetNextPosition(TopicPartitionOffset current)
+    {
+        return new TopicPartitionOffset(current.TopicPartition, current.Offset + 1);
     }
 
     private Guid GetEventId(Headers? headers)

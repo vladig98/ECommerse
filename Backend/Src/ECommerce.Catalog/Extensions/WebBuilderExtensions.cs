@@ -58,7 +58,13 @@ public static class WebBuilderExtensions
             builder.Services.AddSingleton(sp =>
             {
                 ISchemaRegistryClient schemaRegistry = sp.GetRequiredService<ISchemaRegistryClient>();
-                ProducerConfig config = new() { BootstrapServers = bootstrapServers };
+                ProducerConfig config = new() 
+                { 
+                    BootstrapServers = bootstrapServers,
+                    Acks = Acks.All,
+                    MessageTimeoutMs = 5000,
+                    EnableIdempotence = true
+                };
 
                 if (!string.IsNullOrWhiteSpace(kafkaSettings.Username))
                 {
@@ -87,7 +93,7 @@ public static class WebBuilderExtensions
                     BootstrapServers = bootstrapServers,
                     GroupId = "catalog-service-group",
                     AutoOffsetReset = AutoOffsetReset.Earliest,
-                    EnableAutoCommit = false
+                    EnableAutoCommit = false,
                 };
 
                 if (!string.IsNullOrWhiteSpace(kafkaSettings.Username))
@@ -99,7 +105,7 @@ public static class WebBuilderExtensions
                 }
 
                 return new ConsumerBuilder<string, ISpecificRecord>(config)
-                    .SetValueDeserializer(new AvroDeserializer<ISpecificRecord>(schemaRegistry).AsSyncOverAsync())
+                    .SetValueDeserializer(new AvroEventDeserializer(schemaRegistry).AsSyncOverAsync())
                     .Build();
             });
 
@@ -133,18 +139,12 @@ public static class WebBuilderExtensions
 
             // By default, every request waits 5 seconds or more for Redis when it is down, before it reads from the database
             ConfigurationOptions redisOptions = ConfigurationOptions.Parse(connectionString);
-            redisOptions.AbortOnConnectFail = false; // Keep reconnecting in the background
+            redisOptions.AbortOnConnectFail = false;
             redisOptions.BacklogPolicy = BacklogPolicy.FailFast;
             redisOptions.ConnectTimeout = 500;
 
             builder.Services.AddStackExchangeRedisCache(options => options.ConfigurationOptions = redisOptions);
 
-            return builder;
-        }
-
-        public WebApplicationBuilder MapSettings()
-        {
-            builder.Services.Configure<KafkaSettings>(builder.Configuration.GetSection("KafkaSettings"));
             return builder;
         }
 
